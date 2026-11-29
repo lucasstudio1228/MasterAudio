@@ -81,6 +81,9 @@ export interface SourceSong {
   suno_error: string | null;
   vocal_gender: '' | 'male' | 'female' | 'duet'; // '' = tool tự phân tích bài/ca sĩ gốc
   featured_instrument: string;             // '' = AI tự chọn; sentinel = tắt; còn lại = nhạc cụ chỉ định
+  song_music_style?: string;   // thể loại riêng chọn lúc tạo lô ('' = theo project)
+  song_cover_style?: string;   // ballad | remix | acoustic | original ('' = theo project)
+  song_theme?: string;         // chủ đề riêng ('' = theo project)
   suno_created: boolean;   // đã Create trên Suno nhưng chưa tải về → thử lại chỉ tải
   suno_editor_bpm: number; // 0 = tự động theo thể loại; >0 = BPM tạo lại do người dùng chọn
   covers: SourceCover[];

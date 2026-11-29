@@ -80,6 +80,7 @@ export function useCreateMixSet() {
         body.append('mix_duration_minutes', String(data.mix_duration_minutes ?? 120));
       body.append('creative_instrument', String(data.creative_instrument ?? true));
       body.append('audio_only', 'true');   // Cover Audio Tool: luôn chỉ audio
+      if (data.song_options?.length) body.append('song_options', JSON.stringify(data.song_options));
       // Track lẻ: mỗi dòng một project riêng.
       return (await api.post<BatchRun>(single ? '/api/projects/singles' : '/api/projects/mixset', body, {
         timeout: 600_000,
@@ -87,6 +88,15 @@ export function useCreateMixSet() {
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['projects'] }),
   });
+}
+
+/** Đọc thử file danh sách (Word/Excel/txt) → các dòng bài, để hiện bảng
+ *  «Tuỳ chỉnh từng bài» trước khi tạo. Không ghi gì vào máy chủ. */
+export async function previewSongList(file: File) {
+  const body = new FormData();
+  body.append('file', file);
+  return (await api.post<{ lines: string[]; invalid: string[] }>(
+    '/api/projects/list-preview', body, { timeout: 60_000 })).data;
 }
 
 /** «🤖 Sáng tác bài mới bằng ChatGPT» (bản chỉ audio): ChatGPT lên ý tưởng + tên
@@ -124,6 +134,7 @@ export function useCreateFromList() {
       body.append('music_style', data.music_style);
       body.append('music_line', data.music_line ?? '');
       body.append('creative_instrument', String(data.creative_instrument ?? true));
+      if (data.song_options?.length) body.append('song_options', JSON.stringify(data.song_options));
       return (await api.post<{ kind: string; project_ids: number[]; songs: number }>(
         '/api/projects/from-list', body, { timeout: 120_000 })).data;
     },

@@ -71,6 +71,18 @@ export interface MixSetCreate {
   cast_mode?: CastMode;
   footage_scene_mode?: FootageSceneMode;
   audio_only?: boolean;          // true = chạy auto CHỈ AUDIO (không dựng video)
+  song_options?: SongOption[];   // cài đặt RIÊNG từng bài (bỏ trống = theo cài đặt chung)
+}
+
+/** Cài đặt riêng 1 bài trong lô. Trường rỗng = theo cài đặt chung của lô.
+ *  featured_instrument: undefined = theo chung; '' = AI tự chọn;
+ *  '__no_creative_instrument__' = không thêm; còn lại = tên nhạc cụ. */
+export interface SongOption {
+  line: string;
+  music_style?: string;
+  cover_style?: '' | 'ballad' | 'remix' | 'acoustic' | 'original';
+  featured_instrument?: string;
+  theme?: string;
 }
 
 // «🤖 Sáng tác bài mới bằng ChatGPT»: 1 chủ đề → N bài mới (mỗi bài 1 Track lẻ).

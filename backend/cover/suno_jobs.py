@@ -768,14 +768,17 @@ def _process(sid: int, page, dry: bool, reopen_page=None, ensure_page_fn=None):
         gender = src.vocal_gender or ""
         featured_instrument = src.featured_instrument or ""
         project_creative_instrument = bool(getattr(project, "creative_instrument", True)) if project else True
-        custom_editor_bpm = int(src.suno_editor_bpm or 0)
-        editor_bpm = custom_editor_bpm or editor_tempo_for_genre(
+        # 2026-11-29: bài có cài đặt riêng (thể loại / chủ đề / phong cách chọn lúc
+        # tạo lô) thì dùng của bài, không thì theo project.
+        from backend.song_options import effective as song_effective
+        project_music_style, project_description, project_cover_style = song_effective(
+            src,
             project.music_style if project else "",
             project.description if project else "",
             cover_settings.cover_style if cover_settings else "")
-        project_music_style = project.music_style if project else ""
-        project_description = project.description if project else ""
-        project_cover_style = cover_settings.cover_style if cover_settings else ""
+        custom_editor_bpm = int(src.suno_editor_bpm or 0)
+        editor_bpm = custom_editor_bpm or editor_tempo_for_genre(
+            project_music_style, project_description, project_cover_style)
         project_music_line = (project.music_line or "") if project else ""
         # Ngôn ngữ hát = ngôn ngữ LỜI GỐC (đọc trước bước 6), không phải dòng nhạc.
         lyrics_lang = lyrics_language(src.lyrics_text or "", project_music_line)

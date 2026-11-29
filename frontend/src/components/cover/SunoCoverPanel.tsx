@@ -568,6 +568,32 @@ function CoverTrash({ projectId, sourceId }: { projectId: number; sourceId: numb
   );
 }
 
+const COVER_STYLE_LABEL: Record<string, string> = {
+  ballad: 'Ballad', remix: 'Remix', acoustic: 'Acoustic', original: 'Giữ nguyên phong cách',
+};
+
+/** Nhãn nhỏ: cài đặt RIÊNG của bài (chọn lúc tạo lô). Không có → không hiện gì. */
+function SongOptionChips({ s }: { s: SourceSong }) {
+  const chips: { icon: string; text: string; title: string }[] = [];
+  if (s.song_music_style) chips.push({ icon: '🎼', text: s.song_music_style, title: 'Thể loại riêng của bài' });
+  if (s.song_cover_style)
+    chips.push({ icon: '🎨', text: COVER_STYLE_LABEL[s.song_cover_style] ?? s.song_cover_style, title: 'Phong cách riêng của bài' });
+  if (s.featured_instrument && s.featured_instrument !== NO_CREATIVE_INSTRUMENT)
+    chips.push({ icon: '🎷', text: s.featured_instrument, title: 'Nhạc cụ thêm cho bài này' });
+  if (s.song_theme) chips.push({ icon: '💭', text: s.song_theme, title: 'Chủ đề riêng của bài' });
+  if (!chips.length) return null;
+  return (
+    <div className="mt-1 flex flex-wrap gap-1 pl-8">
+      {chips.map((c) => (
+        <span key={c.icon} title={`${c.title}: ${c.text}`}
+          className="max-w-[16rem] truncate rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 text-[11px] text-gray-200">
+          {c.icon} {c.text}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function SourceRow({ projectId, s, index, worker }:
   { projectId: number; s: SourceSong; index: number; worker?: SunoWorker }) {
   const one = useSunoOne(projectId);
@@ -632,6 +658,7 @@ function SourceRow({ projectId, s, index, worker }:
           ? <span className="text-xs text-green-300">🎤 {s.covers.length} bản cover</span>
           : !badge && <span className="text-xs text-gray-500">chưa có cover</span>}
       </div>
+      <SongOptionChips s={s} />
       {worker?.current === s.id && worker.message && (
         <p className="mt-1 pl-8 text-xs text-blue-300">{worker.message}</p>
       )}

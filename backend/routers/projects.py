@@ -228,6 +228,27 @@ def _read_mixset_lines(filename: str, payload: bytes) -> list[str]:
     return read_song_lines(filename, payload)
 
 
+def _song_options(raw: str) -> dict:
+    from backend.song_options import parse_song_options
+    try:
+        return parse_song_options(raw)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/list-preview")
+async def preview_song_list(file: UploadFile = File(...)):
+    """Đọc thử file danh sách (Word/Excel/txt/csv) → các dòng bài, để giao diện
+    hiện bảng «Tuỳ chỉnh từng bài» trước khi tạo. Không ghi gì vào DB."""
+    try:
+        raw = _read_mixset_lines(file.filename or "", await file.read())
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    lines = list(dict.fromkeys(" ".join(x.split()) for x in raw if x.strip()))
+    bad = [x for x in lines if not re.search(r"\s[-–—]\s", x)]
+    return {"lines": lines, "invalid": bad[:5]}
+
+
 @router.post("/mixset", response_model=BatchRunResponse)
 async def create_mixset(
     file: UploadFile = File(...), name: str = Form(...),
@@ -238,6 +259,7 @@ async def create_mixset(
     footage_scene_mode: str = Form("auto"),
     creative_instrument: bool = Form(True),
     audio_only: bool = Form(False),
+    song_options: str = Form(""),
 ):
     """Một danh sách bài → một project Mix Set → cover/mix/video/YouTube draft.
     audio_only=True: chỉ làm audio (cover → master → AI căn lời → mix), không dựng video."""
@@ -251,7 +273,8 @@ async def create_mixset(
             mix_duration_minutes=mix_duration_minutes,
             intro_mode=intro_mode, cast_mode=cast_mode,
             footage_scene_mode=footage_scene_mode,
-            creative_instrument=creative_instrument, audio_only=audio_only)
+            creative_instrument=creative_instrument, audio_only=audio_only,
+            song_options=_song_options(song_options))
     except (RuntimeError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -266,6 +289,7 @@ async def create_singles(
     footage_scene_mode: str = Form("auto"),
     creative_instrument: bool = Form(True),
     audio_only: bool = Form(False),
+    song_options: str = Form(""),
 ):
     """Một danh sách bài → MỖI BÀI một project Track lẻ (ảnh bìa + video riêng).
     audio_only=True: mỗi bài dừng sau khi master + AI căn lời xong, không dựng video."""
@@ -277,7 +301,8 @@ async def create_singles(
             channel_id=channel_id, video_style=video_style, theme=theme,
             intro_mode=intro_mode, cast_mode=cast_mode,
             footage_scene_mode=footage_scene_mode,
-            creative_instrument=creative_instrument, audio_only=audio_only)
+            creative_instrument=creative_instrument, audio_only=audio_only,
+            song_options=_song_options(song_options))
     except (RuntimeError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -317,6 +342,7 @@ async def create_from_list(
     intro_mode: str = Form("thumbnail"), cast_mode: str = Form("character_pet"),
     footage_scene_mode: str = Form("auto"),
     creative_instrument: bool = Form(True),
+    song_options: str = Form(""),
     session: Session = Depends(get_session),
 ):
     """«Chỉ tạo, tôi tự chạy»: đọc file danh sách → tạo sẵn project (Mix Set: 1
@@ -356,12 +382,18 @@ async def create_from_list(
         footage_scene_mode = "auto"
     theme = (theme or "").strip()
     instrument = "" if creative_instrument else NO_CREATIVE_INSTRUMENT
+    from backend.models import CoverSettings
+    from backend.song_options import source_fields
+    options = _song_options(song_options)
 
-    def new_project(pname: str) -> Project:
+    def new_project(pname: str, opt: dict | None = None) -> Project:
+        opt = opt or {}
+        p_style = opt.get("music_style") or music_style
+        p_theme = opt.get("theme") or theme
         # auto_video/auto_upload tắt: chỉ bật khi người dùng bấm 🎧 Chạy tự động.
         project = Project(
-            name=pname, description=theme, video_idea=theme, video_style=style_key,
-            instrument="", music_style=music_style, music_line=music_line,
+            name=pname, description=p_theme, video_idea=p_theme, video_style=style_key,
+            instrument="", music_style=p_style, music_line=music_line,
             channel_id=channel_id, intro_mode=intro_mode, cast_mode=cast_mode,
             footage_scene_mode=footage_scene_mode,
             creative_instrument=bool(creative_instrument), music_source="local",
@@ -374,11 +406,17 @@ async def create_from_list(
     ids: list[int] = []
     groups = [(name, lines)] if kind == "mixset" else [(line, [line]) for line in lines]
     for pname, songs in groups:
-        project = new_project(pname)
+        # Track lẻ: thể loại/chủ đề/phong cách riêng của bài ghi thẳng vào project.
+        single_opt = options.get(songs[0]) if kind == "single" else None
+        project = new_project(pname, single_opt)
         ids.append(project.id)
+        if single_opt and single_opt.get("cover_style"):
+            session.add(CoverSettings(project_id=project.id,
+                                      cover_style=single_opt["cover_style"]))
         for pos, line in enumerate(songs, 1):
             session.add(SourceSong(project_id=project.id, position=pos, query=line,
-                                   status="stopped", featured_instrument=instrument))
+                                   status="stopped",
+                                   **source_fields(options.get(line), instrument)))
     session.commit()
     return {"kind": kind, "project_ids": ids, "songs": len(lines)}
 

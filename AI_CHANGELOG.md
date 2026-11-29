@@ -333,3 +333,13 @@
 - **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
 - **Kiểm thử:** Ran 122 tests in 7.744s
 - **Tồn đọng:** không.
+
+
+## 2026-11-29 18:11 +07:00 — Tự đồng bộ từ tool chính «Cover nhạc»
+
+- **Yêu cầu:** tự cập nhật tool tách ngoài sau mỗi lần sửa code tool chính.
+- **Nguyên nhân:** tool chính đổi 12 file nguồn.
+- **File đã đổi:** `backend/batch_service.py`, `backend/cover/suno_jobs.py`, `backend/migrations.py`, `backend/models.py`, `backend/routers/projects.py`, `backend/routers/sources.py`, `backend/song_options.py`, `frontend/src/api/sources.ts`, `frontend/src/components/cover/SunoCoverPanel.tsx`, `frontend/src/components/projects/SongOptionsEditor.tsx`, `frontend/src/types/index.ts`, `tests/test_song_options.py`. Bản cũ: `Trash/auto_sync_20261129_181114`.
+- **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
+- **Kiểm thử:** Ran 128 tests in 8.528s
+- **Tồn đọng:** không.

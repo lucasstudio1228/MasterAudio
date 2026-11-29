@@ -1011,6 +1011,27 @@ def migrate_add_sourcesong_music_director_fields():
         conn.close()
 
 
+def migrate_add_sourcesong_song_options():
+    """M040: cài đặt riêng từng bài khi tạo lô (thể loại, phong cách, chủ đề)."""
+    if not DB_PATH.exists():
+        return
+    conn = _get_conn()
+    try:
+        if not _table_exists(conn, "sourcesong"):
+            return
+        for col in ("song_music_style", "song_cover_style", "song_theme"):
+            if not _column_exists(conn, "sourcesong", col):
+                print(f"  [Migration M040] Adding sourcesong column: {col}")
+                conn.execute(
+                    f"ALTER TABLE sourcesong ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        raise RuntimeError(f"Migration M040 failed: {e}") from e
+    finally:
+        conn.close()
+
+
 def run_all():
     """Gọi hàm này ở startup, trước create_db_and_tables()."""
     migrate_remove_project_api_fields()   # M001
@@ -1052,4 +1073,5 @@ def run_all():
     migrate_add_footage_scene_mode()       # M037 — TV/máy chiếu trình bày footage
     migrate_add_project_creative_instrument()  # M038 — nhạc cụ sáng tạo dùng chung
     migrate_add_sourcesong_music_director_fields()  # M039 — AI Music Director exclude & JSON
+    migrate_add_sourcesong_song_options()  # M040 — thể loại/phong cách/chủ đề riêng từng bài
     # Thêm migration mới vào đây theo thứ tự

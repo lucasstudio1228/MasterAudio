@@ -108,6 +108,10 @@ def _source_out(src: SourceSong, covers: list[dict]) -> dict:
         "suno_error": src.suno_error, "vocal_gender": src.vocal_gender or "",
         "suno_editor_bpm": int(src.suno_editor_bpm or 0),
         "featured_instrument": src.featured_instrument or "",
+        # Cài đặt riêng chọn lúc tạo lô (rỗng = theo project).
+        "song_music_style": getattr(src, "song_music_style", "") or "",
+        "song_cover_style": getattr(src, "song_cover_style", "") or "",
+        "song_theme": getattr(src, "song_theme", "") or "",
         "suno_created": bool((src.suno_song_ids or "").strip()),
         "covers": covers,
     }

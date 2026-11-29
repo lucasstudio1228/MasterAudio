@@ -466,5 +466,10 @@ class SourceSong(SQLModel, table=True):
     vocal_gender: str = ""                 # "" (tự đoán) | male | female | duet
     # Nhạc cụ nổi bật tùy chọn cho riêng bài cover; rỗng = không ép nhạc cụ.
     featured_instrument: str = ""
+    # Cài đặt riêng của bài khi tạo lô (rỗng = theo project): thể loại, phong
+    # cách cover (ballad|remix|acoustic|original), chủ đề — 2026-11-29.
+    song_music_style: str = ""
+    song_cover_style: str = ""
+    song_theme: str = ""
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc))

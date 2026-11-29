@@ -34,7 +34,8 @@ from typing import Optional
 from sqlmodel import Session, select
 
 from backend.database import engine
-from backend.models import BatchRun, CoverSong, Project, SourceSong, Track
+from backend.models import BatchRun, CoverSettings, CoverSong, Project, SourceSong, Track
+from backend.song_options import source_fields as song_fields
 from backend.job_manager import job_manager               # mix manager
 from backend.video.job_manager import video_job_manager   # suno + video manager
 from backend.video import suno_service
@@ -419,8 +420,10 @@ def create_cover_mixset(name: str, song_lines: list[str], music_style: str,
                         cast_mode: str = "character_pet",
                         footage_scene_mode: str = "auto",
                         creative_instrument: bool = True,
-                        audio_only: bool = False) -> dict:
+                        audio_only: bool = False,
+                        song_options: Optional[dict] = None) -> dict:
     """Tạo MỘT project cover từ danh sách bài và chạy tuần tự end-to-end.
+    song_options: {dòng bài: cài đặt riêng} — xem backend/song_options.py.
     audio_only: True → chỉ làm audio (Suno → master → ghép mix), không dựng
     video/không lưu nháp YouTube.
     creative_instrument: True → mỗi bài để AI tự chọn thêm 1 nhạc cụ nổi bật khi
@@ -457,6 +460,7 @@ def create_cover_mixset(name: str, song_lines: list[str], music_style: str,
     batch_key = uuid.uuid4().hex
     params = {
         "kind": "cover_mixset", "song_count": len(lines),
+        "custom_song_count": len(song_options or {}),
         "music_style": music_style, "music_line": music_line,
         "video_style": style_key, "theme": theme, "channel_id": channel_id,
         "mix_duration_minutes": float(mix_duration_minutes),
@@ -481,7 +485,8 @@ def create_cover_mixset(name: str, song_lines: list[str], music_style: str,
         sources = []
         for pos, line in enumerate(lines, 1):
             src = SourceSong(project_id=project.id, position=pos, query=line,
-                             status="queued", featured_instrument=instrument)
+                             status="queued",
+                             **song_fields((song_options or {}).get(line), instrument))
             session.add(src)
             sources.append(src)
         session.flush()
@@ -1077,7 +1082,8 @@ def create_cover_singles(song_lines: list[str], music_style: str,
                          cast_mode: str = "character_pet",
                          footage_scene_mode: str = "auto",
                          creative_instrument: bool = True,
-                         audio_only: bool = False) -> dict:
+                         audio_only: bool = False,
+                         song_options: Optional[dict] = None) -> dict:
     """Track lẻ: mỗi dòng trong danh sách → 1 project riêng (1 bài, 1 ảnh bìa, 1
     video, 1 nháp YouTube). Chạy tuần tự từng bài; phong cách ảnh xoay vòng theo
     kênh để mỗi video một vẻ."""
@@ -1119,6 +1125,7 @@ def create_cover_singles(song_lines: list[str], music_style: str,
     batch_key = uuid.uuid4().hex
     params = {
         "kind": "cover_singles", "song_count": len(lines),
+        "custom_song_count": len(song_options or {}),
         "music_style": music_style, "music_line": music_line,
         "video_style": ("channel:" + ",".join(dict.fromkeys(styles_cycle))
                         if styles_cycle else style_key),
@@ -1133,10 +1140,15 @@ def create_cover_singles(song_lines: list[str], music_style: str,
     with Session(engine) as session:
         first_id = None
         for i, line in enumerate(lines):
+            opt = (song_options or {}).get(line) or {}
+            # Track lẻ: mỗi bài 1 project → thể loại/chủ đề riêng ghi thẳng vào project
+            # để ảnh bìa, video, mô tả YouTube cũng theo đúng lựa chọn của bài.
+            p_style = opt.get("music_style") or music_style
+            p_theme = opt.get("theme") or theme
             project = Project(
-                name=line, description=theme, video_idea=theme,
+                name=line, description=p_theme, video_idea=p_theme,
                 video_style=styles_cycle[i] if styles_cycle else style_key,
-                instrument="", music_style=music_style, music_line=music_line,
+                instrument="", music_style=p_style, music_line=music_line,
                 channel_id=channel_id, intro_mode=intro_mode, cast_mode=cast_mode,
                 footage_scene_mode=footage_scene_mode,
                 creative_instrument=bool(creative_instrument),
@@ -1146,7 +1158,10 @@ def create_cover_singles(song_lines: list[str], music_style: str,
             session.flush()
             first_id = first_id or project.id
             session.add(SourceSong(project_id=project.id, position=1, query=line,
-                                   status="queued", featured_instrument=instrument))
+                                   status="queued", **song_fields(opt, instrument)))
+            if opt.get("cover_style"):
+                session.add(CoverSettings(project_id=project.id,
+                                          cover_style=opt["cover_style"]))
         run = BatchRun(
             batch_key=batch_key, total=len(lines), status="running", current_index=0,
             current_project_id=first_id,
