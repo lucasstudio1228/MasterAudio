@@ -1,19 +1,21 @@
 """Bước 6: chuẩn hoá lời bài hát cho ô Lyrics của Suno — chạy ngay trong tool.
 
-Quy tắc (người dùng chốt 2026-11-08), làm theo thứ tự:
+Quy tắc làm theo thứ tự:
 
 1. Bỏ nhãn cấu trúc (Intro, Verse 1, [Chorus], ĐK:, Phiên khúc, Lời 1, Nhạc
    dạo, Kết…). Nhãn đứng đầu một dòng có lời («ĐK: Đừng buồn») → chỉ bỏ nhãn.
    Chỗ có nhãn trở thành ranh giới đoạn.
-2. Font nghệ thuật Unicode (𝓐 𝐀 Ａ ⓐ 🅐 ᴀ…) → chữ thường tương ứng; «_» → dấu
-   cách; xoá ký tự ẩn, NBSP → dấu cách; xoá emoji, ký tự trang trí, markdown;
-   tiếng Việt về NFC.
+2. Font nghệ thuật Unicode (𝓐 𝐀 Ａ ⓐ 🅐 ᴀ…) → chữ thường tương ứng; «_» cũ và
+   khoảng trắng đặc biệt → dấu cách tạm để xử lý dấu câu/tách câu; xoá ký tự ẩn,
+   emoji, ký tự trang trí, markdown; tiếng Việt về NFC.
 3. Dấu câu: giữ , . ? ! …; gộp chuỗi dấu vô nghĩa; dấu dính chữ trước, sau là
    một dấu cách. Không thêm dấu mới.
 4. Dòng dài hơn 12 chữ có dấu phẩy ở giữa → tách hai dòng tại dấu phẩy gần giữa
    nhất (bỏ dấu phẩy đó).
 5. Giữa các đoạn đúng một dòng trống; không dòng trống ở đầu/cuối.
 6. Không thêm/bớt/sửa/sắp xếp lại chữ nào; giữ chữ hoa/thường của chữ thường.
+7. Thay mọi dấu cách trong từng dòng lời bằng «_» để Suno đọc/hát tiếng Việt
+   tròn vành rõ chữ hơn (dòng trống ngăn đoạn vẫn giữ rỗng).
 """
 from __future__ import annotations
 
@@ -24,6 +26,8 @@ from .lyrics import strip_lyrics_header
 
 MAX_SYLLABLES = 12        # dòng dài hơn số chữ này mới tách tại dấu phẩy
 MIN_SPLIT_SIDE = 3        # mỗi nửa sau khi tách phải có ít nhất ngần này chữ
+AUTO_STANZA_MIN_LINES = 8 # bài dính liền 1 khối >= 8 câu → tự ngắt khổ 4 câu cho Suno
+STANZA_SIZE = 4
 
 # ───────────────────────────── ký tự ─────────────────────────────
 _INVISIBLE = {"\u200b", "\u200c", "\u200d", "\u2060", "\ufeff", "\u00ad",
@@ -95,6 +99,10 @@ _LABEL_TAIL = re.compile(
     r"(?:\s*(?:\d+|[ivx]{1,4}(?!\w)|[x×]\s*\d+|\(\s*[x×]?\s*\d+\s*(?:lần)?\s*\)|"
     r"\d+\s*lần|lần\s*\d+|[:：.\-–—]))*\s*", re.I)
 _BRACKETED = re.compile(r"^\[\s*([^\]]*?)\s*\]\s*(.*)$")
+# Từ bổ nghĩa đứng TRƯỚC nhãn trong [ ] — «[Final Chorus]», «[Last Chorus]», «[Double Chorus]».
+# Chỉ áp cho dạng trong ngoặc vuông (không bao giờ là lời hát).
+_LABEL_MODIFIER = re.compile(r"^(?:(?:final|last|double|big|main|extended|short|repeat)\s+)+",
+                             re.I)
 _PARENS = re.compile(r"^[(\{]\s*([^)\}]*?)\s*[)\}]\s*(.*)$")
 
 
@@ -109,7 +117,7 @@ def _split_label(line: str) -> tuple[bool, str]:
     if _REPEAT_ONLY.match(s):                # dòng chỉ ghi «(x2)» / «2 lần» — không phải lời
         return True, ""
     m = _BRACKETED.match(s)                  # [Chorus] / [Verse 1: Ca sĩ] / [ĐK] lời…
-    if m and _LABEL_HEAD.match(m.group(1)):
+    if m and _LABEL_HEAD.match(_LABEL_MODIFIER.sub("", m.group(1))):
         return True, m.group(2)
     m = _PARENS.match(s)                     # (ĐK) lời… — trong ngoặc phải CHỈ là nhãn
     if m:
@@ -202,6 +210,44 @@ def _split_long(line: str) -> list[str]:
     return _split_long(best[1]) + _split_long(best[2])
 
 
+# ───────────────────────────── phát âm ch → tr ─────────────────────────────
+_VN_VOWELS = (
+    "aăâeêioôơuưy"
+    "áàảãạắằẳẵặấầẩẫậéèẻẽẹếềểễệíìỉĩị"
+    "óòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ"
+    "AĂÂEÊIOÔƠUƯY"
+    "ÁÀẢÃẠẮẰẲẴẶẤẦẨẪẬÉÈẺẼẸẾỀỂỄỆÍÌỈĨỊ"
+    "ÓÒỎÕỌỐỒỔỖỘỚỜỞỠỢÚÙỦŨỤỨỪỬỮỰÝỲỶỸỴ"
+)
+# Chỉ đổi phụ âm ĐẦU âm tiết tiếng Việt «ch-» → «tr-» (VD: chờ→trờ, chiều→triều,
+# chuyện→truyện, chích→trích); giữ nguyên âm cuối «-ch» (xa cách, thích, trách)
+# và từ tiếng Anh (change, child, check, cheap, cheat, chorus).
+_INITIAL_VN_CH_RE = re.compile(
+    rf"(?<![A-Za-zÀ-ỹ])(CH|Ch|cH|ch)(?!(?:[Ee][Aa]|[Ee][Ee]|[Oo][Oo]|[Oo][Uu]))"
+    rf"(?=[{_VN_VOWELS}]{{1,3}}(?:[Cc][Hh]|[Nn][Gg]|[Nn][Hh]|[CcMmNnPpTt])?(?![A-Za-zÀ-ỹ]))"
+)
+
+
+def replace_initial_ch_with_tr(text: str) -> str:
+    """Đổi phụ âm đầu «ch» thành «tr» trong các âm tiết tiếng Việt để Suno hát không bị ngọng."""
+    norm = unicodedata.normalize("NFC", text or "")
+
+    def _sub(match: re.Match) -> str:
+        prefix = match.group(1)
+        if prefix == "CH":
+            return "TR"
+        if prefix[0] == "C":
+            return "Tr"
+        return "tr"
+
+    return _INITIAL_VN_CH_RE.sub(_sub, norm)
+
+
+def has_unconverted_initial_ch(text: str) -> bool:
+    """True nếu chuỗi lời hát ngoài ``[...]`` vẫn còn âm tiết tiếng Việt bắt đầu bằng «ch-»."""
+    return bool(_INITIAL_VN_CH_RE.search(unicodedata.normalize("NFC", text or "")))
+
+
 # ───────────────────────────── chính ─────────────────────────────
 def normalize_for_suno(raw: str) -> str:
     """Lời thô → lời chuẩn cho ô Lyrics của Suno (văn bản thuần)."""
@@ -227,4 +273,48 @@ def normalize_for_suno(raw: str) -> str:
         out.append(line)
     while out and out[-1] == "":
         out.pop()
-    return "\n".join(out)
+    if "" not in out and len(out) >= AUTO_STANZA_MIN_LINES:
+        chunks = [out[i:i + STANZA_SIZE] for i in range(0, len(out), STANZA_SIZE)]
+        if len(chunks) >= 2 and len(chunks[-1]) < 2:
+            chunks[-2].extend(chunks.pop())
+        stanzas: list[str] = []
+        for idx, chunk in enumerate(chunks):
+            if idx:
+                stanzas.append("")
+            stanzas.extend(chunk)
+        out = stanzas
+    return "\n".join(replace_initial_ch_with_tr(line).replace(" ", "_") for line in out)
+
+
+def prepare_lyrics_for_suno_box(raw: str) -> str:
+    """Chuẩn bị văn bản điền vào ô Lyrics / Add Lyrics của Suno.
+
+    - Nếu văn bản đã có các dòng thẻ cấu trúc tiếng Anh ``[...]`` của AI Music Director:
+      giữ nguyên dấu cách tiếng Anh bên trong ``[...]`` (mỗi thẻ 1 dòng riêng) và chuẩn hóa
+      toàn bộ dòng lời hát ngoài ``[...]`` sang dấu gạch dưới ``_`` (NFC).
+    - Nếu là lời thô thông thường (không có thẻ cấu trúc AI Music Director):
+      chạy ``normalize_for_suno(raw)`` như cũ.
+    """
+    text = strip_lyrics_header(raw or "").strip()
+    if not text:
+        return ""
+    from .music_director import (
+        is_english_bracket_tag_content,
+        postprocess_structured_lyrics,
+    )
+
+    has_director_tag = False
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]") and len(s) > 2:
+            inner = re.sub(r"[\s_]+", " ", s[1:-1]).strip()
+            # Phân biệt thẻ chỉ dẫn của AI Music Director (VD: [Verse 1 - Intimate Vocal],
+            # [Trumpet Solo - 8 Bars]) hoặc văn bản đã nối '_' đi kèm thẻ [Verse 1]/[Chorus].
+            if is_english_bracket_tag_content(inner) and (
+                "-" in inner or "solo" in inner.casefold() or "_" in text
+            ):
+                has_director_tag = True
+                break
+    if has_director_tag:
+        return postprocess_structured_lyrics(text, underscore=True)
+    return normalize_for_suno(raw)

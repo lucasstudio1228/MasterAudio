@@ -154,13 +154,15 @@ def submit(source_ids: list[int], *, verify_lyrics: bool = False) -> int:
     added = 0
     with Session(engine) as s:
         for sid in source_ids:
+            src = s.get(SourceSong, sid)
+            if src is not None and src.status == "ai_original":
+                continue  # bài mới ChatGPT sáng tác — không có bài gốc để tải
             with _lock:
                 if sid in _pending or _state["current"] == sid:
                     continue
                 _pending.append(sid)
                 if verify_lyrics:
                     _verify_lyrics.add(sid)
-            src = s.get(SourceSong, sid)
             if src:
                 src.status, src.error = "queued", None
                 s.add(src)
@@ -402,18 +404,24 @@ def _process(sid: int, bs, page):
             log(f"NhacCuaTui chưa dùng được ({exc}) — chuyển nguồn dự phòng…")
             info = audio_sources.metadata_from_query(query or url)
         nct_lyrics = (info.get("lyrics") or "").strip() if nct_ready else ""
+        if nct_lyrics and lyrics_web.is_corrupted_or_garbage_lyrics(
+            nct_lyrics, info.get("title") or query
+        ):
+            log("lời trên nhaccuatui bị lỗi mã hóa / dính rác — chuyển sang tìm & lọc bằng AI Agent trên web…")
+            nct_lyrics = ""
         if not had_lyrics and nct_lyrics and not force_verify_lyrics:
-            # Lời có sẵn trên trang bài nhaccuatui (khớp đúng file nhạc sẽ tải)
-            # được dùng luôn — KHÔNG đi tìm/đè bằng lời Google/Zing.
+            # Lời sạch có sẵn trên trang bài nhaccuatui (khớp đúng file nhạc sẽ tải).
             log(f"dùng lời có sẵn trên nhaccuatui ({lyrics_web.line_count(nct_lyrics)} câu) "
                 "— không tìm thêm trên Google.")
             info["lyrics"] = nct_lyrics
             info["lyrics_source"] = ""
         elif not had_lyrics:
-            # nhaccuatui không có lời (hoặc người dùng bấm «kiểm tra lại lời»):
-            # mới tìm Zing MP3 / LRCLIB / Google.
-            original_lyrics = existing_saved_lyrics or info.get("lyrics") or ""
-            verified = _web_lyrics(bs, info, log, existing_lyrics=original_lyrics)
+            # nhaccuatui không có lời sạch (hoặc người dùng bấm «Đối chiếu lại lyrics»):
+            # tìm đa nguồn (Nhac.vn / Zing MP3 / HopAmViet / LRCLIB / Google / Bing) + AI Agent phân tích.
+            original_lyrics = existing_saved_lyrics or nct_lyrics
+            verified = _web_lyrics(
+                bs, info, log, existing_lyrics=original_lyrics, raw_query=query
+            )
             if verified.get("lyrics"):
                 info.update(verified)
             else:
@@ -462,6 +470,13 @@ def _process(sid: int, bs, page):
         with Session(engine) as s:
             src = s.get(SourceSong, sid)
             if src:
+                if (src.lyrics_text or "").strip() and path.is_file():
+                    from .align import expand_source_lyrics_from_audio
+                    expanded_raw = expand_source_lyrics_from_audio(
+                        path, src.lyrics_text, log=log)
+                    if expanded_raw.strip() and expanded_raw != src.lyrics_text:
+                        src.lyrics_text = expanded_raw
+                        src.lyrics_suno_text = ""
                 # File nguồn vừa thay đổi: bản tempo cũ không còn là derivative
                 # hợp lệ và tuyệt đối không được đưa lên Suno.
                 old_tempo = Path(src.tempo_file_path) if src.tempo_file_path else None
@@ -602,16 +617,35 @@ def _skip_no_official(sid: int, reason: str) -> None:
         s.commit()
 
 
-def _web_lyrics(bs, info: dict, log, existing_lyrics: str = "") -> dict:
-    """Đối chiếu Zing MP3/LRCLIB/Google trong tab riêng, giữ trang NCT để tải."""
+def _clean_lyrics_lookup_meta(raw_query: str, info: dict) -> tuple[str, str]:
+    """Lấy đúng (tên bài, ca sĩ) sạch để tìm lời trên web — tránh bị nhiễm tên kênh YouTube
+    (như 'manhhakien', 'Chợ Gạo Official', 'Tùng Hoàng Guitar') khi tải audio dự phòng."""
+    q = (raw_query or "").strip()
+    if q and not nct.is_song_url(q):
+        parts = nct.split_query(nct.official_query(q))
+        if len(parts) >= 2:
+            return parts[0].strip(), ", ".join(parts[1:]).strip()
+        if len(parts) == 1:
+            q_title = parts[0].strip()
+            info_artist = (info.get("artist") or "").strip()
+            if info_artist and not re.search(
+                r"\b(?:official|channel|youtube|topic|v\.?a|various)\b", info_artist, re.I
+            ):
+                return q_title, info_artist
+            return q_title, ""
+    lyrics_title = nct.official_query(info.get("title") or "")
+    lyrics_artist = (info.get("artist") or "").strip()
+    return lyrics_title, lyrics_artist
+
+
+def _web_lyrics(bs, info: dict, log, existing_lyrics: str = "", raw_query: str = "") -> dict:
+    """Đối chiếu Nhac.vn / Zing MP3 / HopAmViet / LRCLIB / Google + AI Agent trong tab riêng."""
     pg = None
     try:
         pg = bs.new_page()
-        # Tìm lời theo tên bài lõi, không mang nhãn nguồn audio như
-        # «(Inso Cover)»/«Remix» khiến Zing và Google bỏ sót lời bài gốc.
-        lyrics_title = nct.official_query(info.get("title") or "")
+        lyrics_title, lyrics_artist = _clean_lyrics_lookup_meta(raw_query, info)
         got = lyrics_web.find_lyrics(
-            pg, lyrics_title, info.get("artist") or "", log=log,
+            pg, lyrics_title, lyrics_artist, log=log,
             existing_lyrics=existing_lyrics,
             existing_source="NhacCuaTui")
     except OperationCancelled:

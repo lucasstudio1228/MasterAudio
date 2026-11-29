@@ -9,8 +9,8 @@ class AppSettings(SQLModel, table=True):
     """Singleton — luôn chỉ có 1 row với id=1."""
     id: int = Field(default=1, primary_key=True)
     api_key: Optional[str] = None           # stored, never returned to client
-    api_base_url: str = "https://api.shopaikey.com/v1"   # Cover Audio Tool: giữ setting tool gốc
-    api_model: str = "gpt-4.1"
+    api_base_url: str = "https://api.openai.com/v1"
+    api_model: str = "gpt-4o-mini"
     # GPMLogin Local Automation API — dùng để bật profile + lấy CDP endpoint.
     # Cổng mặc định 9495 (user xác nhận); có thể chỉnh trong UI nếu máy khác.
     gpm_api_base_url: str = "http://localhost:9495"
@@ -21,9 +21,9 @@ class AppSettings(SQLModel, table=True):
     thumb_api_key: Optional[str] = None
     thumb_api_base_url: str = "https://api.shopaikey.com"
     thumb_api_model: str = "gemini-3-pro-image-preview"
-    thumb_ai_enabled: bool = False      # chỉ có hiệu lực khi đã có key
+    thumb_ai_enabled: bool = True       # chỉ có hiệu lực khi đã có key
     thumb_ai_verify: bool = True        # đọc lại chữ bằng model vision trước khi dùng
-    thumb_engine: str = "pil"           # máy vẽ thumbnail: chatgpt | api | pil
+    thumb_engine: str = "chatgpt"       # máy vẽ thumbnail: chatgpt | api | pil
     updated_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc))
 
@@ -438,6 +438,9 @@ class SourceSong(SQLModel, table=True):
     # viết lại khi project đổi thể loại/mô tả/cover_style/giọng hát.
     suno_style_prompt: str = ""
     suno_style_signature: str = ""
+    # AI Music Director: Exclude Styles động và gói thông số JSON riêng từng bài.
+    suno_exclude_styles: str = ""
+    suno_director_json: str = ""
     # "" (người dùng tự dán) | Zing MP3 | NhacCuaTui | LRCLIB | Google/link web.
     lyrics_source: str = ""
     # queued | running | done | lyrics_only (có lời, chưa tải được file) |

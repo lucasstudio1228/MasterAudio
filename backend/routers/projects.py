@@ -240,7 +240,7 @@ async def create_mixset(
     audio_only: bool = Form(False),
 ):
     """Một danh sách bài → một project Mix Set → cover/mix/video/YouTube draft.
-    audio_only=True: chỉ làm audio (cover → master → mix), không dựng video."""
+    audio_only=True: chỉ làm audio (cover → master → AI căn lời → mix), không dựng video."""
     from backend import batch_service
     try:
         lines = _read_mixset_lines(file.filename or "", await file.read())
@@ -268,7 +268,7 @@ async def create_singles(
     audio_only: bool = Form(False),
 ):
     """Một danh sách bài → MỖI BÀI một project Track lẻ (ảnh bìa + video riêng).
-    audio_only=True: mỗi bài dừng sau khi master xong, không dựng video."""
+    audio_only=True: mỗi bài dừng sau khi master + AI căn lời xong, không dựng video."""
     from backend import batch_service
     try:
         lines = _read_mixset_lines(file.filename or "", await file.read())
@@ -282,10 +282,40 @@ async def create_singles(
         raise HTTPException(422, str(exc)) from exc
 
 
+@router.post("/ai-songs", response_model=BatchRunResponse)
+def create_ai_songs(
+    theme: str = Form(...), count: int = Form(1),
+    music_style: str = Form(...), music_line: str = Form(""),
+    channel_id: int | None = Form(None), video_style: str = Form("channel"),
+    intro_mode: str = Form("thumbnail"), cast_mode: str = Form("character_pet"),
+    footage_scene_mode: str = Form("auto"),
+    creative_instrument: bool = Form(True),
+    audio_only: bool = Form(False),
+    auto_run: bool = Form(True),
+):
+    """«Sáng tác bằng ChatGPT»: chủ đề → N bài mới (mỗi bài 1 project Track lẻ).
+    auto_run=False: chỉ viết lời + tên bài, không chạy Suno."""
+    from backend import batch_service
+    try:
+        return batch_service.create_ai_songs(
+            count=count, theme=theme, music_style=music_style,
+            video_style=video_style, music_line=music_line, channel_id=channel_id,
+            intro_mode=intro_mode, cast_mode=cast_mode,
+            footage_scene_mode=footage_scene_mode,
+            creative_instrument=creative_instrument, audio_only=audio_only,
+            auto_run=auto_run)
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @router.post("/from-list")
 async def create_from_list(
     file: UploadFile = File(...), kind: str = Form("mixset"), name: str = Form(""),
     music_style: str = Form(...), music_line: str = Form(""),
+    channel_id: int | None = Form(None), video_style: str = Form("channel"),
+    theme: str = Form(""), mix_duration_minutes: float = Form(120),
+    intro_mode: str = Form("thumbnail"), cast_mode: str = Form("character_pet"),
+    footage_scene_mode: str = Form("auto"),
     creative_instrument: bool = Form(True),
     session: Session = Depends(get_session),
 ):
@@ -295,7 +325,8 @@ async def create_from_list(
     bấm 🎧 Chạy tự động khi muốn."""
     from backend.cover.style_prompt import NO_CREATIVE_INSTRUMENT
     from backend.models import SourceSong
-    from backend.video import channel_looks
+    from backend.video import channel_looks, config as vconfig
+    from backend.video.service import _lookup_channel_by_id
     try:
         raw = _read_mixset_lines(file.filename or "", await file.read())
     except ValueError as exc:
@@ -314,16 +345,28 @@ async def create_from_list(
     if bad:
         raise HTTPException(422, f"Dòng sai định dạng: «{bad}» — mỗi dòng phải là "
                                  "«Tên bài - Ca sĩ» hoặc «Ca sĩ - Tên bài».")
+    if channel_id and not _lookup_channel_by_id(channel_id):
+        raise HTTPException(422, "Kênh YouTube đã chọn không còn trong Cài đặt.")
     style_key = channel_looks.resolve_video_style(
-        "channel", "", music_style, channel_id=None, music_line=music_line)
+        video_style or "channel", "", music_style, channel_id=channel_id,
+        music_line=music_line)
+    intro_mode = vconfig.normalize_intro_mode(intro_mode)
+    cast_mode = vconfig.normalize_cast_mode(cast_mode)
+    if footage_scene_mode not in ("auto", "character_screen", "screen_only"):
+        footage_scene_mode = "auto"
+    theme = (theme or "").strip()
     instrument = "" if creative_instrument else NO_CREATIVE_INSTRUMENT
 
     def new_project(pname: str) -> Project:
+        # auto_video/auto_upload tắt: chỉ bật khi người dùng bấm 🎧 Chạy tự động.
         project = Project(
-            name=pname, description="", video_style=style_key, instrument="",
-            music_style=music_style, music_line=music_line,
+            name=pname, description=theme, video_idea=theme, video_style=style_key,
+            instrument="", music_style=music_style, music_line=music_line,
+            channel_id=channel_id, intro_mode=intro_mode, cast_mode=cast_mode,
+            footage_scene_mode=footage_scene_mode,
             creative_instrument=bool(creative_instrument), music_source="local",
-            auto_video=False, auto_upload=False, kind=kind)
+            auto_video=False, auto_upload=False, kind=kind,
+            **({"mix_duration_minutes": float(mix_duration_minutes)} if kind == "mixset" else {}))
         session.add(project)
         session.flush()
         return project
@@ -384,6 +427,26 @@ def open_project_folder(project_id: int, what: str = "audio",
     return {"ok": True, "path": target}
 
 
+@router.post("/batch", response_model=BatchRunResponse)
+def create_batch(data: BatchCreate):
+    """Sinh N ý tưởng phân biệt (AI, KHÔNG tốn credit Suno) → tạo N project cùng
+    batch_id → chạy TUẦN TỰ trọn pipeline (Suno→Mix→Video→đăng nháp) cho từng cái.
+    Cảnh báo ngân sách + xác nhận đã thực hiện ở phía UI trước khi gọi."""
+    from backend import batch_service
+    try:
+        return batch_service.create_batch(
+            count=data.count, instrument=data.instrument,
+            music_style=data.music_style, video_style=data.video_style,
+            music_line=data.music_line, theme=data.theme, target_tracks=data.target_tracks,
+            intro_mode=data.intro_mode, cast_mode=data.cast_mode,
+            max_create_actions=data.max_create_actions,
+            channel_name=data.channel_name, channel_id=data.channel_id,
+            mix_duration_minutes=data.mix_duration_minutes,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @router.get("/instruments")
 def instrument_catalog():
     """Danh mục nhạc cụ + thể loại cho form New Project (đơn lẻ và hàng loạt)."""
@@ -393,6 +456,21 @@ def instrument_catalog():
         "genres": [{"key": g["key"], "label": g["label"],
                     "bpm": list(g["bpm"]), "beatless": g["beatless"]}
                    for g in music_spec.GENRES],
+    }
+
+
+@router.get("/batch/styles")
+def batch_styles():
+    """Danh sách phong cách ảnh cho form tạo lô (chưa có project nên không dùng
+    được /api/projects/{id}/video/styles). Cùng nguồn video/config.STYLES."""
+    from backend.video import config as video_config
+    return {
+        "default": video_config.DEFAULT_STYLE,
+        "styles": [
+            {"key": key, "icon": s.get("icon", ""),
+             "label": s.get("label", key), "desc": s.get("desc", "")}
+            for key, s in video_config.STYLES.items()
+        ],
     }
 
 
@@ -527,10 +605,30 @@ def rename(project_id: int, data: ProjectRename,
            session: Session = Depends(get_session)):
     """Đổi tên project (kèm thư mục media, đường dẫn DB, tiêu đề prompt), rồi
     tuỳ `refresh` cập nhật CHỮ tiêu đề trên thumbnail + intro video:
-    Bản Cover Audio Tool chỉ đổi tên (không còn thumbnail/video để vẽ lại)."""
+    none = chỉ đổi tên · text = vẽ lại chữ + ghép lại video ·
+    regen = tạo lại ảnh bìa (máy ảnh mặc định Muse.ai) + clip 00 rồi như text."""
+    from backend.video import config as vconfig
+    from backend.video import service as vservice
+    from backend.video.job_manager import video_job_manager
     project = get_project_or_404(session, project_id)
+    refresh = data.refresh or "none"
+    if refresh not in ("none", "text", "regen"):
+        raise HTTPException(400, "refresh phải là none | text | regen.")
+    if refresh != "none" and video_job_manager.is_busy():
+        raise HTTPException(409, "Đang có 1 tác vụ video chạy — chờ xong rồi "
+                                 "đổi tên kèm cập nhật thumbnail.")
+    if refresh == "regen" and not (
+            vconfig.images_dir(project_id, project.name) / "prompts.json").exists():
+        raise HTTPException(400, "Project chưa có bộ prompt/ảnh — chưa thể tạo "
+                                 "lại ảnh bìa. Chọn «Chỉ đổi tên».")
     info = _do_rename(session, project, data.name)
-    return {**info, "job": None, "project": to_response(session, project)}
+    job = None
+    if refresh != "none":
+        video_job_manager.submit(project_id, "retitle", vservice.retitle_video,
+                                 project.name, project.video_style,
+                                 refresh == "regen")
+        job = "retitle"
+    return {**info, "job": job, "project": to_response(session, project)}
 
 
 @router.delete("/{project_id}")

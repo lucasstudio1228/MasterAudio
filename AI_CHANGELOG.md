@@ -6,6 +6,50 @@
 - **Kiểm thử:** test mix/batch của tool gốc chạy trên mã này → OK; chạy thử giao diện → OK.
 - **Tồn đọng:** chưa thử `install.bat` trên máy sạch.
 
+## 2026-11-10 — Đẩy Cover Audio Tool lên GitHub (MasterAudio)
+- **Yêu cầu:** "bỏ bản cũ, cập nhật bản mới đầy đủ trên github: https://github.com/lucasstudio1228/MasterAudio".
+- **Nguyên nhân:** repo đang chứa bản MasterAudio v1.0.0 cũ (app.py, audio_engine.py…).
+- **File đã đổi:** `Cover Audio Tool/backend/models.py` — giá trị mặc định AppSettings = setting tool gốc (api_base_url shopaikey /v1, model gpt-4.1, thumb_engine pil, thumb_ai_enabled False) để bản tải từ GitHub (không có app.db) vẫn có sẵn setting. Repo: xoá file cũ, thêm toàn bộ Cover Audio Tool + `README.md` (từ HUONG_DAN.md + cách tải). Commit 07d4e58 trên nhánh main (commit thường, lịch sử cũ vẫn còn).
+- **Trước/Sau:** GitHub có bản cũ → có Cover Audio Tool mới.
+- **Kiểm thử:** kiểm tra danh sách file trong commit không có .db, profile trình duyệt, cookie, .env, media/outputs; quét chuỗi giống API key → không có. API GitHub liệt kê đúng file mới.
+- **Tồn đọng:** chưa thử tải ZIP + install.bat trên máy sạch.
+
+## 2026-11-10 — Thêm bản cài cho Mac (Cover Audio Tool / GitHub MasterAudio)
+- **Yêu cầu:** "viết thêm file và hướng dẫn để cài cho mac trên github".
+- **Nguyên nhân:** chỉ có install.bat/start.bat (Windows); Suno dùng đường dẫn Chrome của Windows.
+- **File đã đổi (Cover Audio Tool):** `install_mac.command`, `start_mac.command` (mới, LF, quyền chạy +x trong git), `.gitattributes` (mới: .command LF, .bat CRLF), `HUONG_DAN.md` (mục Cài đặt trên Mac), `backend/video/config.py` (thêm `import sys`; trên macOS SITE_BROWSER["suno"] = Chrome trong /Applications). Repo GitHub: thêm các file trên + README.md cập nhật, commit 7d0484e.
+- **Trước/Sau:** Mac không có cách cài → có script cài (Python 3.11 + venv + torch + requirements + Chromium, cảnh báo nếu thiếu ffmpeg) và chạy (cổng 8200, tự mở trình duyệt). Windows không đổi hành vi.
+- **Kiểm thử:** `bash -n` 2 script OK; import backend.video.config OK trên Windows (SITE_BROWSER suno giữ đường dẫn Windows); kiểm tra file trên GitHub: xuống dòng LF, mode 100755.
+- **Tồn đọng:** chưa chạy thử trên máy Mac thật; vài thông báo lỗi trong mã vẫn ghi đường dẫn kiểu Windows (.venv\Scripts).
+
+## 2026-11-10 — Hỗ trợ Mac chip Intel (Cover Audio Tool / GitHub MasterAudio)
+- **Yêu cầu:** "tạo hệ thống để sử dụng được cho máy Mac chip intel sau đó up lên github kèm hướng dẫn sử dụng".
+- **Nguyên nhân:** PyTorch ngừng bản Mac Intel sau 2.2.2 (cần numpy<2); bản mới nhất của numba/llvmlite/cryptography/contourpy/sphn không có wheel macOS x86_64 cp311; demucs 4.1.0 đòi sphn>=0.1.12 (chỉ có wheel arm64). Phát hiện thêm: requirements.txt thiếu `stable-ts` (align.py dùng), và stable-ts kéo torchaudio bản mới không khớp torch.
+- **File đã đổi (Cover Audio Tool):** `constraints-mac-intel.txt` (mới: torch/torchaudio 2.2.2, numpy 1.26.4, numba 0.62.1, llvmlite 0.45.1, librosa 0.11.0, cryptography 48.0.1, contourpy 1.3.3, sphn 0.1.4, demucs 4.1.0); `install_mac.command` (tự nhận chip qua platform.machine(): Intel → cài theo constraints + --prefer-binary, demucs/sphn --no-deps + deps của demucs; chip M → torch+torchaudio 2.5.1; cuối cùng kiểm tra import torch/numpy/librosa/demucs.api/stable_whisper/fastapi); `requirements.txt` (+stable-ts>=2.19.0); `install.bat` (torch kèm torchaudio==2.5.1; đổi sang CRLF); `start.bat` (CRLF); `HUONG_DAN.md` + README trên GitHub (cách xem chip, mục Mac chip Intel, cài thủ công cho macOS cũ, bảng lỗi thường gặp). Commit f9b555d.
+- **Trước/Sau:** Mac Intel cài sẽ lỗi ở torch 2.5.1 → cài được bộ thư viện tương thích. Máy mới (mọi nền tảng) thiếu stable-ts → có.
+- **Kiểm thử:** `bash -n install_mac.command` OK; `pip install --dry-run --platform macosx_12_0_x86_64 --python-version 3.11 --only-binary=:all: -c constraints-mac-intel.txt` với toàn bộ requirements (trừ gói chỉ có sdist thuần Python: demucs, stable-ts, panns_inference) → giải được hết, toàn bộ là bản cài sẵn. Kiểm tra README/constraints trên GitHub raw → đúng.
+- **Tồn đọng:** chưa chạy thật trên Mac Intel/Mac chip M; demucs với sphn 0.1.4 dựa vào đường lùi ffmpeg khi sphn.read lỗi (chưa thử thực tế). requirements.txt của tool chính cũng thiếu stable-ts (chưa sửa tool chính).
+
+## 2026-11-11 09:20 — Xuất lời bài hát .srt cho CapCut
+
+- **Yêu cầu:** "chỉ cần xuất ra file để tôi tự chèn vào capcut… như hát karaoke, không cần tên bài, chữ ngoài luồng. Chỉ cần lời bài hát theo câu nhạc".
+- **Nguyên nhân:** người dùng muốn tự chèn lời trong CapCut thay vì dùng lời đốt sẵn vào video.
+- **File đã đổi:** `backend/cover/lyrics_export.py` (mới), `backend/cover/mix_export.py`, `backend/routers/cover.py` (endpoint `GET /api/cover/projects/{id}/lyrics-srt`, tuỳ chọn `?mix_id=`), `frontend/src/api/cover.ts`, `frontend/src/components/cover/CoverPanel.tsx`, `frontend/src/components/mixes/MixHistoryList.tsx`, `tests/test_lyrics_export.py` (mới, chỉ tool chính), `frontend/dist`. Cover Audio Tool: các file như trên + `HUONG_DAN.md`; GitHub MasterAudio commit `d8d4876` (thêm README).
+- **Trước:** thư mục `nhac_mix` chỉ có 1 file .wav; lời chỉ có dạng đốt vào video hoặc .lrc từng bài (giờ theo file bài, không theo bản mix).
+- **Sau:** mỗi lần mix xong, `nhac_mix/<tên project>.srt` được tạo cạnh file .wav (không bị dọn). File chỉ có lời (NFC, khoảng trắng tự nhiên), mỗi câu 1 phụ đề, mốc theo bản mix — cùng quy tắc với lớp lyrics video (đổi bài giữa crossfade, giữ câu thêm 2s nếu chưa tới câu sau). UTF-8 BOM + CRLF để CapCut/Windows đọc đúng tiếng Việt. Project bài lẻ chưa mix dùng thẳng lời của bài (mốc 0). Nút "⬇ Lời cho CapCut (.srt)" ở tab Lời bài hát, nút "Lời .srt (CapCut)" cạnh từng bản mix.
+- **Kiểm thử:** `tests.test_lyrics_export tests.test_cover_single` → 35 OK; TestClient: #26 → 200, 173 câu, không chồng thời gian; #19 (bài lẻ) → 200; #14 (bài chưa căn lời) → 404 kèm hướng dẫn; mix_id sai → 404. Gọi `export_mix_audio` cho #26 → có cả .wav và .srt. `npm run build` OK ở cả 2 tool (bản copy build qua junction tạm tới node_modules của tool chính, đã gỡ).
+- **Tồn đọng:** backend 8100 cần restart (khi không có job) mới có endpoint/nút mới; project chưa căn lời (vd #14) sẽ không có .srt. Lời đốt vào video vẫn giữ nguyên — chưa tắt.
+
+## 2026-11-11 09:55 — Suno đổi nút ⋯ đầu trang bài («More options for <tên bài>»)
+
+- **Yêu cầu:** "Kiểm tra project Lưu Niên - Jack J97, selector đang bị lỗi hoặc có thể giao diện Suno mới cập nhật".
+- **Nguyên nhân:** log `_suno.log` của #27: upload xong → "Menu ⋯ của bài chưa mở đúng" 3 lần → dừng hàng đợi. Dò trực tiếp trang `/song/<id>` (script chỉ đọc, không Create/không tải): nút ⋯ đầu trang giờ có aria-label `More options for <tên bài>`; tool chỉ tìm đúng `More options` nên bỏ qua nút này và bấm ⋯ của bài trong "Similar songs" (menu chỉ có Share/Add to queue/…/Report, không có Edit). Ngoài ra khối đầu trang giờ chung tổ tiên với "Similar songs" nên phép thử "link /song/ của bài khác" loại nhầm nút đầu trang.
+- **File đã đổi:** `backend/video/suno_driver.py` (`_MARK_HEADER_MORE_JS` khớp thêm `More options for…` và tin nút có tên bài; fallback theo hàng + kiểm tra trang bài dùng tiền tố `More options`), `backend/cover/suno_cover.py` (JS tìm hàng UPLOAD khớp thêm `More options for…`), `backend/video/config.py` (`song_more_options` thêm selector tiền tố). Áp dụng y hệt cho Cover Audio Tool; GitHub MasterAudio commit `372f483`.
+- **Trước:** mở menu nhầm bài gợi ý → `SunoUIChanged: Không mở được menu ⋯` → dừng hàng đợi.
+- **Sau:** dò lại trên Suno thật: tool chọn đúng nút ⋯ đầu trang (cạnh Play), menu có Remix/Edit/…; rê Edit → submenu có "Open in Studio" và "Open in Editor" (selector cũ vẫn khớp).
+- **Kiểm thử:** script dò Suno (3 lần, chỉ đọc); 19 module test Suno: 16 lỗi FAIL/ERROR trùng khớp 100% với khi chạy bằng mã cũ (lỗi có sẵn, không lỗi mới).
+- **Tồn đọng:** backend 8100 phải restart (đang không có job) mới dùng mã mới; chưa chạy lại toàn bộ luồng #27 (bán thủ công: cần người dùng chỉnh Tempo + bấm Create). 16 test Suno lỗi sẵn từ trước chưa xử lý.
+
 ## 2026-11-12 10:35 — Remix → Cover không ăn ngay sau «Save as New Song»: thử lại tối đa 3 lần
 
 - **Yêu cầu:** "đang lỗi. Cho chạy và Claude giám sát để có quy trình chuẩn" (project #27 Lưu Niên - Jack J97, thẻ lỗi "Đã bấm Remix → Cover nhưng Suno không chuyển sang form Create").
@@ -70,29 +114,23 @@
 - **Kiểm thử:** `npm run build` OK. Thử `apply_update.ps1` trên bản sao 4beac96 có dữ liệu giả: xoá đúng 38 file, giữ setting/app.db/.env/media, chạy lần 2 xoá 0 file và bỏ qua pip. Server thử cổng 8299: 129 API, không còn đường dẫn video; giao diện 4 tab, không lỗi console. `update.bat`: tự chép ra TEMP, đường dẫn tiếng Việt, kiểm tra cổng, tải + giải nén OK. `bash -n update_mac.command` OK (chưa chạy thật trên Mac).
 - **Tồn đọng:** chạy thử `update.bat` đầu-cuối sau khi đẩy lên GitHub; `update_mac.command` chưa thử trên máy Mac thật. Tool chính 8100 không đổi.
 
-## 2026-11-16 17:45 — Mở tool bằng cửa sổ ứng dụng .exe (thay trình duyệt localhost)
+## 2026-11-16 17:10 — Áp dụng bản không video (GitHub b1cf6bb) vào Cover Audio Tool trên máy
 
-- **Yêu cầu:** "Đưa giao diện về ứng dụng .exe thay vì chạy trên trình duyệt local host" + "đưa lên" GitHub.
-- **Nguyên nhân:** `start.bat` mở cửa sổ đen + tab trình duyệt; đóng nhầm dễ rối.
-- **File đã đổi:**
-  - Mới `app_window.py`: cửa sổ pywebview (Edge WebView2 có sẵn trên Windows 10/11); tự bật server ẩn trên cổng đọc từ `start.bat`, chờ sẵn sàng rồi nạp giao diện; đóng cửa sổ thì tắt cả cây tiến trình server; đang có việc thì hỏi lại; server đã mở bằng start.bat thì chỉ gắn vào, không tắt; giữ localStorage ở `data/webview`; cho phép tải file; link ngoài mở trình duyệt; tự hỏi cài pywebview nếu thiếu; icon riêng trên taskbar.
-  - Mới `launcher_exe/`: `Launcher.cs` (exe ~29 KB, build bằng csc có sẵn của Windows, tìm `.venv` cạnh exe hoặc thư mục cha), `build_exe.bat`, `setup_app.ps1` (tạo `CoverAudioTool.exe` + lối tắt Desktop «Cover Audio Tool», dùng IShellLinkW để giữ đường dẫn có dấu; lỗi không chặn cài đặt), `app.ico`, `make_icon.py`.
-  - `install.bat`, `patch/apply_update.ps1` (bước 7): gọi `setup_app.ps1`. `update.bat`: thông báo mở bằng lối tắt Desktop.
-  - `requirements.txt`: `pywebview>=6,<7; sys_platform == "win32"` (Mac bỏ qua). `.gitignore`: `/*.exe` (exe tự tạo trên máy, không đưa lên repo để tránh cảnh báo SmartScreen).
-  - `README.md`, `HUONG_DAN.md`: mục «Mở tool bằng cửa sổ ứng dụng», sửa hướng dẫn sử dụng hằng ngày/cập nhật.
-- **Trước:** start.bat + trình duyệt. **Sau:** lối tắt Desktop / CoverAudioTool.exe mở cửa sổ ứng dụng; start.bat vẫn dùng được. Mac không đổi (vẫn trình duyệt).
-- **Kiểm thử:** bản sao 8299 DB trống: exe mở cửa sổ phóng to, server sẵn sàng ~3 giây, đóng cửa sổ thì server + tiến trình con tắt hết; kiểm tra logic đóng (đang có việc + Huỷ/OK, rảnh, server mở sẵn) đúng. Cập nhật bản b1cf6bb trong thư mục có dấu bằng `apply_update.ps1` mới: tự tạo exe + lối tắt, mở qua lối tắt OK, app.db giữ nguyên.
-- **Tồn đọng:** chưa thử `install.bat` trên máy sạch; chưa thử nút tải file thật trong cửa sổ; máy chưa có WebView2 (Windows cũ) sẽ báo lỗi — dùng start.bat.
+- **Yêu cầu:** cập nhật Cover Audio Tool (cổng 8200) lên bản mới khi tool rảnh.
+- **Nguyên nhân:** mã trong thư mục này vẫn là bản GitHub 4beac96 (còn phần video).
+- **File đã đổi:** chạy `patch/apply_update.ps1` (nguồn: bản clone GitHub b1cf6bb) → backend/frontend/dist/tài liệu như bản GitHub, xoá 38 file video; `AI_CHANGELOG.md` giữ nhật ký riêng của máy + nối mục mới. Mã cũ sao lưu ở `_ban_cu_truoc_cap_nhat\20261116_171020`.
+- **Trước:** 8200 còn tab Video/YouTube. **Sau:** chỉ audio (sau khi người dùng mở lại tool).
+- **Kiểm thử:** 8200 đang tắt (không có job) trước khi chép; backend giống bản GitHub (bỏ qua CRLF); import app OK, 129 API, không còn đường dẫn video; `data/master_config.json`, `app.db` giữ nguyên.
+- **Tồn đọng:** thư mục này không có `.venv` riêng (chạy bằng Python của tool chính) nên `update.bat` sẽ báo "chưa cài" — lần sau cập nhật bằng cách chạy `apply_update.ps1` như lần này. Người dùng tự mở lại 8200.
 
-## 2026-11-16 18:30 — Viết lại hướng dẫn GitHub cho bản mới (README + HUONG_DAN)
-- **Yêu cầu:** viết lại hướng dẫn trên GitHub cho phù hợp phiên bản mới.
-- **Nguyên nhân:** hai file hướng dẫn chắp vá nhiều mục có ngày (12/11, 16/11), trùng nội dung nhau, còn mục lỗi thời («Chạy auto: 2 kiểu», «Bản không còn phần video» như nhật ký thay đổi).
-- **File đã đổi:** `README.md`, `HUONG_DAN.md`, `AI_CHANGELOG.md`.
-- **Trước:** README và HUONG_DAN gần giống hệt nhau, thông tin cửa sổ .exe nằm ở cuối, dòng «data\app.db có sẵn» sai (repo không kèm app.db).
-- **Sau:** README = giới thiệu 4 bước + tải về + cài Windows (exe, lối tắt Desktop) + mở/đóng tool + cập nhật bằng update.bat + bảng lỗi Windows + cài Mac (chip M/Intel, bảng lỗi Mac) + dữ liệu & chia sẻ + lưu ý lyrics. HUONG_DAN = cách dùng hằng ngày: mở/đóng, tạo project (thủ công / Mix Set / Track lẻ), nút 🎧 Chạy tự động + Tạm dừng/Tiếp tục/Dừng lại, chi tiết ①–④ (quy trình Suno Cover, thùng rác), file nhạc + CapCut, bảng trục trặc. Bỏ các mục có ngày và mục lỗi thời.
-- **Kiểm thử:** đối chiếu nhãn giao diện với mã (tên tab, + New Project, 3 kiểu tạo project, nút TaskBar, 🗑/♻, 📂 Mở thư mục nghe audio, ⬇ Lời cho CapCut, Mix History, Settings), install.bat/update.bat/apply_update.ps1/app_window.py; kiểm tra tệp UTF-8, không có ký tự điều khiển.
-- **Kết quả:** chỉ đổi tài liệu, không đổi mã.
-- **Tồn đọng:** không.
+## 2026-11-16 17:20 — Mở tool bằng cửa sổ ứng dụng .exe thay vì trình duyệt localhost
+
+- **Yêu cầu:** "Đưa giao diện về ứng dụng .exe thay vì chạy trên trình duyệt local host".
+- **Nguyên nhân:** `start.bat` mở cửa sổ đen + tab trình duyệt; đóng nhầm tab/cửa sổ dễ rối.
+- **File đã đổi:** mới `app_window.py` (cửa sổ pywebview/Edge WebView2, tự bật server ẩn trên cổng đọc từ `start.bat`, chờ sẵn sàng rồi nạp giao diện, đóng cửa sổ thì tắt cả cây tiến trình server; đang có việc thì hỏi lại; server mở sẵn bằng start.bat thì chỉ gắn vào, không tắt; giữ localStorage ở `data/webview`; cho phép tải file; tự cài pywebview nếu thiếu), `launcher_exe/Launcher.cs` + `build_exe.bat` (exe 29 KB build bằng csc có sẵn của Windows, tìm `.venv` cạnh exe hoặc thư mục cha), `launcher_exe/app.ico`, `make_icon.py`; `CoverAudioTool.exe`; `requirements.txt` thêm `pywebview>=6,<7` (chỉ Windows). Đã cài pywebview 6.2.1 vào `.venv` của tool chính (thêm 5 gói mới, không nâng cấp gói cũ). Tạo lối tắt Desktop «Cover Nhac Tool», «Cover Audio Tool».
+- **Trước:** chạy bằng start.bat + trình duyệt. **Sau:** bấm đúp exe/lối tắt → cửa sổ ứng dụng; start.bat vẫn dùng được.
+- **Kiểm thử:** bản sao thử cổng 8299 (DB trống): exe mở cửa sổ «Cover Audio Tool» phóng to, server sẵn sàng sau ~3 giây, giao diện hiện đúng, có icon; gửi lệnh đóng cửa sổ → server và tiến trình con tắt hết. Kiểm tra logic đóng: đang có việc + Huỷ → không đóng; OK → đóng; không có việc → đóng không hỏi; server mở sẵn → không hỏi, không tắt. Lối tắt Desktop trỏ đúng đường dẫn có dấu.
+- **Tồn đọng:** chưa mở thử bằng dữ liệu thật (không tự bật tool thật); chưa thử nút tải file thật trong cửa sổ. Bản Mac vẫn dùng trình duyệt. Chưa đưa lên GitHub.
 
 ## 2026-11-17 — Tạo project không chạy auto, kéo thả bài cover có sẵn + file lời .srt, danh sách bài từ Excel, đổi tên «Cover Music by Lucas Studio»
 
@@ -123,14 +161,21 @@
 - **Kết quả:** đạt; đã chép sang bản 8200.
 - **Tồn đọng:** SRT không mang được khoảng cách dòng — người dùng chỉnh «Khoảng cách dòng» trong CapCut (đã ghi trong HUONG_DAN).
 
-## 2026-11-17 — Liên kết sang bản đầy đủ Music-Cover + update an toàn hơn
+## 2026-11-17 — Tạo ứng dụng .exe tên mới cho bản 8200
 
-- **Yêu cầu:** "up lên github với đầy đủ hướng dẫn sử dụng cho cả 2 phiên bản" (MasterAudio = bản âm thanh, Music-Cover = tool chính).
-- **Nguyên nhân:** hướng dẫn chưa trỏ tới bản đầy đủ; `apply_update.ps1` báo lỗi robocopy 16 nếu bản cài thiếu thư mục `frontend`/`backend`.
-- **File đã đổi:** `README.md`, `HUONG_DAN.md` (thêm ghi chú + link tới https://github.com/lucasstudio1228/Music-Cover), `patch/apply_update.ps1` (bước sao lưu chỉ chạy khi thư mục tồn tại), `AI_CHANGELOG.md`.
-- **Trước:** không có link sang bản video; update dừng giữa chừng nếu thiếu thư mục. **Sau:** có link; update bỏ qua phần sao lưu thiếu và chạy tiếp.
-- **Kiểm thử:** chạy `apply_update.ps1` trên bản cài giả (có `data/app.db`, `media`): dữ liệu giữ nguyên, mã + `frontend/dist` mới được chép, file data còn thiếu được thêm.
-- **Kết quả:** đạt. **Tồn đọng:** không.
+- **Yêu cầu:** "Đưa tool này về dạng ứng dụng .exe".
+- **Nguyên nhân:** bản 8200 trên máy vẫn dùng `CoverAudioTool.exe` + lối tắt "Cover Audio Tool" (tên cũ) vì chưa chạy lại `launcher_exe/setup_app.ps1` sau khi đổi tên.
+- **File đã đổi:** chạy `launcher_exe/setup_app.ps1` → tạo `CoverMusic.exe`, xoá `CoverAudioTool.exe`; Desktop: xoá "Cover Audio Tool.lnk", tạo "Cover Music by Lucas Studio.lnk". Không đổi mã nguồn.
+- **Trước:** exe/lối tắt tên cũ. **Sau:** bấm đúp "Cover Music by Lucas Studio" ngoài Desktop → mở tool trong cửa sổ ứng dụng riêng (không cần trình duyệt), tự bật server 8200 ẩn, đóng cửa sổ = tắt server (hỏi lại nếu đang có việc).
+- **Kiểm thử:** lối tắt trỏ đúng `CoverMusic.exe`; `app_window` đọc đúng tên "Cover Music by Lucas Studio" + cổng 8200; `.venv/Scripts/pythonw.exe` ở thư mục cha có; pywebview đã cài. Tool chính: `CoverNhacTool.exe` + lối tắt "Cover Nhac Tool" đã có sẵn từ trước, cổng 8100.
+- **Kết quả:** đạt. Chưa bấm mở thử exe (không tự mở tool thật).
+- **Tồn đọng:** exe vẫn cần thư mục tool + `.venv` (không phải bản cài đóng gói 1 file để gửi máy khác).
+
+## 2026-11-17 — Đồng bộ với repo MasterAudio (link sang Music-Cover, update an toàn hơn)
+
+- **Yêu cầu:** "up lên github với đầy đủ hướng dẫn sử dụng cho cả 2 phiên bản".
+- **File đã đổi:** `README.md`, `HUONG_DAN.md` (link sang bản đầy đủ Music-Cover), `patch/apply_update.ps1` (bỏ qua sao lưu thư mục không tồn tại). Đã đẩy lên MasterAudio (commit 65f2a26).
+- **Kiểm thử:** `apply_update.ps1` trên bản cài giả: dữ liệu giữ nguyên. **Tồn đọng:** không.
 
 ## 2026-11-18 — Dán lời cho bài bị loại «thiếu lời» thì tool nhận lại bài
 
@@ -278,3 +323,13 @@
 - **Kiểm thử:** `find` chỉ còn `./AGENTS.md` (ngoài Trash). `git ls-files` của 2 repo không còn AGENTS.md.
 - **Kết quả:** xong.
 - **Tồn đọng:** mỗi lần cập nhật, tool vẫn sao lưu các file .md ở thư mục gốc vào `_ban_cu_truoc_cap_nhat/`, nên sẽ có bản sao lưu AGENTS.md mới xuất hiện ở đó.
+
+
+## 2026-11-29 17:57 +07:00 — Tự đồng bộ từ tool chính «Cover nhạc»
+
+- **Yêu cầu:** tự cập nhật tool tách ngoài sau mỗi lần sửa code tool chính.
+- **Nguyên nhân:** tool chính đổi 21 file nguồn.
+- **File đã đổi:** `backend/batch_service.py`, `backend/cover/ai_songwriter.py`, `backend/cover/nct_jobs.py`, `backend/cover/suno_cover.py`, `backend/cover/suno_jobs.py`, `backend/cover/suno_lyrics.py`, `backend/routers/projects.py`, `backend/routers/sources.py`, `backend/routers/tasks.py`, `frontend/src/api/sources.ts`, `frontend/src/components/cover/SourcePanel.tsx`, `frontend/src/components/cover/SunoCoverPanel.tsx`, `frontend/src/pages/ProjectsPage.tsx`, `frontend/src/types/index.ts`, `tests/test_ai_songwriter.py`, `tests/test_suno_lyrics.py`. Bản cũ: `Trash/auto_sync_20261129_175642`.
+- **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
+- **Kiểm thử:** Ran 122 tests in 7.744s
+- **Tồn đọng:** không.

@@ -5,7 +5,7 @@ import { api, API_BASE } from './client';
 
 export type SourceStatus =
   | 'queued' | 'running' | 'done' | 'lyrics_only' | 'login' | 'not_found' | 'failed' | 'stopped'
-  | 'manual' | 'skipped_no_lyrics' | 'skipped_no_official' | 'excluded';
+  | 'manual' | 'skipped_no_lyrics' | 'skipped_no_official' | 'excluded' | 'ai_original';
 
 export interface CoverIssue {
   code: string;
@@ -71,6 +71,7 @@ export interface SourceSong {
   tempo_file_name: string;
   quality: string;
   lyrics_text: string;
+  lyrics_suno_text?: string;
   lyric_line_count: number;
   // '' = lời từ nhaccuatui / bạn tự dán; còn lại = tool tự tìm trên mạng (Google…)
   lyrics_source: string;

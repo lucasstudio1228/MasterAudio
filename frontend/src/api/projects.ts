@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
 import { newApi } from './storage';
 import type {
+  AiSongsCreate,
   BatchRun,
   BulkDeleteResult,
   GenreOption,
@@ -81,6 +82,28 @@ export function useCreateMixSet() {
       body.append('audio_only', 'true');   // Cover Audio Tool: luôn chỉ audio
       // Track lẻ: mỗi dòng một project riêng.
       return (await api.post<BatchRun>(single ? '/api/projects/singles' : '/api/projects/mixset', body, {
+        timeout: 600_000,
+      })).data;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['projects'] }),
+  });
+}
+
+/** «🤖 Sáng tác bài mới bằng ChatGPT» (bản chỉ audio): ChatGPT lên ý tưởng + tên
+ *  bài, viết lời theo luật vần → Suno tạo bài mới → master → AI căn lời (.srt). */
+export function useCreateAiSongs() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (data: AiSongsCreate) => {
+      const body = new FormData();
+      body.append('theme', data.theme);
+      body.append('count', String(data.count));
+      body.append('music_style', data.music_style);
+      body.append('music_line', data.music_line ?? '');
+      body.append('creative_instrument', String(data.creative_instrument ?? true));
+      body.append('audio_only', 'true');
+      body.append('auto_run', String(data.auto_run ?? true));
+      return (await api.post<BatchRun>('/api/projects/ai-songs', body, {
         timeout: 600_000,
       })).data;
     },

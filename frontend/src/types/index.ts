@@ -73,6 +73,22 @@ export interface MixSetCreate {
   audio_only?: boolean;          // true = chạy auto CHỈ AUDIO (không dựng video)
 }
 
+// «🤖 Sáng tác bài mới bằng ChatGPT»: 1 chủ đề → N bài mới (mỗi bài 1 Track lẻ).
+export interface AiSongsCreate {
+  theme: string;
+  count: number;
+  music_style: string;
+  music_line?: string;
+  channel_id?: number | null;
+  video_style?: string;
+  creative_instrument?: boolean;
+  intro_mode?: IntroMode;
+  cast_mode?: CastMode;
+  footage_scene_mode?: FootageSceneMode;
+  audio_only?: boolean;
+  auto_run?: boolean;   // false = ChatGPT chỉ viết lời rồi dừng, chưa chạy Suno
+}
+
 export interface InstrumentOption {
   key: string;
   label: string;     // nhãn tiếng Anh (lưu vào project)

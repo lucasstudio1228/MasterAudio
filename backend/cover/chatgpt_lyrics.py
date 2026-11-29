@@ -1,8 +1,9 @@
 """Lớp tương thích cho bước chuẩn hóa lyrics Suno.
 
 Tên module được giữ để code/test cũ vẫn import được, nhưng workflow không còn
-mở ChatGPT và không đổi khoảng trắng thành ``_``. Toàn bộ xử lý diễn ra cục bộ
-qua :func:`backend.cover.suno_lyrics.normalize_for_suno`.
+mở ChatGPT. Toàn bộ xử lý diễn ra cục bộ qua
+:func:`backend.cover.suno_lyrics.normalize_for_suno` (chuẩn hóa NFC và thay
+khoảng trắng bằng ``_`` để Suno hát tiếng Việt rõ chữ).
 """
 from __future__ import annotations
 
@@ -19,17 +20,13 @@ class LyricsTransformError(RuntimeError):
 
 
 def safe_suno_transform(lyrics: str) -> str:
-    """Trả lyrics Suno dạng văn bản tự nhiên, Unicode NFC và có khoảng trắng.
-
-    Hàm cũng đọc được cache cũ dùng dấu ``_`` vì ``normalize_for_suno`` chuyển
-    chúng về khoảng trắng trước khi xử lý.
-    """
+    """Trả lyrics Suno đã chuẩn hóa Unicode NFC và thay khoảng trắng bằng ``_``."""
     result = normalize_for_suno(lyrics or "")
     return unicodedata.normalize("NFC", result)
 
 
 # Giữ tên API cũ để plugin/test ngoài repo không vỡ import. Không còn font nghệ
-# thuật và không còn underscore dù tên lịch sử của hàm vẫn được giữ.
+# thuật dù tên lịch sử của hàm vẫn được giữ.
 local_artistic_transform = safe_suno_transform
 
 
@@ -57,9 +54,9 @@ def _validate(source: str, result: str) -> None:
     actual = safe_suno_transform(result)
     if not expected:
         raise LyricsTransformError("Không có lyrics hợp lệ để gửi lên Suno.")
-    if "_" in result:
+    if " " in result:
         raise LyricsTransformError(
-            "Lyrics còn dấu _; phải dùng khoảng trắng tự nhiên trước khi gửi Suno.")
+            "Lyrics còn khoảng trắng; phải thay dấu cách bằng _ trước khi gửi Suno.")
     if actual != expected:
         raise LyricsTransformError(
             "Kết quả đã đổi nội dung hoặc thứ tự lyrics; không gửi lên Suno.")
@@ -72,7 +69,7 @@ def transform_lyrics(lyrics: str, log: _LOG) -> str:
         raise LyricsTransformError("Không có lyrics hợp lệ để gửi lên Suno.")
     if log:
         log(
-            "Bước 6: đã chuẩn hóa lyrics cục bộ bằng khoảng trắng tự nhiên; "
-            "không gửi ChatGPT và không dùng dấu _."
+            "Bước 6: đã chuẩn hóa lyrics cục bộ và thay khoảng trắng bằng «_» "
+            "để Suno hát rõ chữ (không gửi ChatGPT)."
         )
     return result

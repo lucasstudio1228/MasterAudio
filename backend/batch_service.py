@@ -221,9 +221,8 @@ def note_lyrics_activity(project_id: int) -> None:
         params = json.loads(run.params_json or "{}")
         if params.get("kind") not in _COVER_KINDS:
             return
-        missing = [s for s in _batch_sources(session, project.batch_id)
-                   if s.status not in _INACTIVE_SOURCE]
-        has_missing = any(not (s.lyrics_text or "").strip() for s in missing)
+        has_missing = any(_is_missing_lyrics(s)
+                          for s in _batch_sources(session, project.batch_id))
     if has_missing:
         _schedule_auto_skip(project.batch_id)
     else:
@@ -231,7 +230,10 @@ def note_lyrics_activity(project_id: int) -> None:
 
 
 def restore_pending_lyrics_timers() -> None:
-    """Khôi phục đồng hồ 5 phút sau khi backend khởi động lại."""
+    """Khôi phục đồng hồ 5 phút sau khi backend khởi động lại.
+    CHỈ khôi phục cho lô thực sự đang chờ bổ sung lyrics (có cờ lyrics_auto_skip_at
+    hoặc lyrics_resume_pending), TUYỆT ĐỐI không bật hẹn giờ cho các bài còn đang
+    xếp hàng chưa tải (status = queued/running/stopped)."""
     now = _now()
     with Session(engine) as session:
         runs = session.exec(select(BatchRun).where(
@@ -244,21 +246,23 @@ def restore_pending_lyrics_timers() -> None:
             if params.get("lyrics_resume_pending"):
                 pending.append((run.batch_key, 0.1, False))
                 continue
+            raw = params.get("lyrics_auto_skip_at")
+            if not raw:
+                continue
             sources = [s for s in _batch_sources(session, run.batch_key)
                        if s.status not in _INACTIVE_SOURCE]
             if not sources:
                 continue
-            if not any(not (s.lyrics_text or "").strip() for s in sources):
+            if not any(_is_missing_lyrics(s) for s in sources):
                 continue
-            raw = params.get("lyrics_auto_skip_at")
             try:
-                deadline = datetime.fromisoformat(raw) if raw else None
-                if deadline and deadline.tzinfo is None:
+                deadline = datetime.fromisoformat(raw)
+                if deadline.tzinfo is None:
                     deadline = deadline.replace(tzinfo=timezone.utc)
-                delay = max(0.1, (deadline - now).total_seconds()) if deadline else _LYRICS_WAIT_SECONDS
+                delay = max(0.1, (deadline - now).total_seconds())
             except (TypeError, ValueError):
                 delay = _LYRICS_WAIT_SECONDS
-            pending.append((run.batch_key, delay, bool(raw)))
+            pending.append((run.batch_key, delay, True))
     for key, delay, preserve in pending:
         if delay <= 0.1 and not preserve:
             _schedule_resume_after_skip(key, delay)
@@ -295,8 +299,7 @@ def get_batch(batch_key: str) -> Optional[dict]:
             out["missing_lyrics"] = [
                 {"source_id": s.id, "project_id": s.project_id,
                  "query": s.query, "title": s.title, "artist": s.artist}
-                for s in missing if s.status not in ("skipped_no_lyrics", "excluded")
-                and not (s.lyrics_text or "").strip()
+                for s in missing if _is_missing_lyrics(s)
             ]
         # DB ghi "running" nhưng thread orchestrator đã chết (server khởi động
         # lại giữa chừng) → báo "interrupted" để UI hiện nút Tiếp tục lô.
@@ -322,6 +325,90 @@ def _run_dict(run: BatchRun, items: list[dict]) -> dict:
         "projects": items,
         "missing_lyrics": [],
     }
+
+
+def create_batch(count: int, instrument: str, music_style: str, video_style: str,
+                 theme: str = "", *, target_tracks: Optional[int] = None,
+                 max_create_actions: Optional[int] = None,
+                 channel_name: str = "",
+                 channel_id: Optional[int] = None,
+                 mix_duration_minutes: float = 120.0,
+                 intro_mode: str = "thumbnail",
+                 cast_mode: str = "character_pet",
+                 music_line: str = "") -> dict:
+    """
+    Sinh N ý tưởng phân biệt (1 call LLM, KHÔNG tốn credit Suno) → tạo N Project
+    cùng batch_id → tạo BatchRun → khởi động thread chạy tuần tự.
+
+    Ném RuntimeError nếu đầu vào không hợp lệ hoặc AI không sinh đủ ý tưởng
+    (không tạo project rác).
+    """
+    from backend.database import DB_PATH
+    from backend.core_bridge import get_api_config_from_db
+    from backend.video import batch_ideas
+    from backend.video import config as vconfig
+
+    count = int(count)
+    if not 1 <= count <= 50:
+        raise RuntimeError("Số lượng sản phẩm phải từ 1 đến 50.")
+    instrument = (instrument or "").strip()
+    music_style = (music_style or "").strip()
+    music_line = (music_line or "").strip()
+    # Dùng chính bộ phong cách của video/config (10 key) — không tự chế danh sách
+    # riêng, tránh gửi key lạ rồi bị normalize_style âm thầm đổi về "2d".
+    # "channel" = phong cách riêng của kênh: xoay vòng trong cặp phong cách của
+    # kênh cho từng project (styles_cycle); key cụ thể = giữ nguyên cả lô.
+    from backend.video import channel_looks
+    from backend.video.service import _lookup_channel_by_id
+    # Kênh người dùng chọn cho cả lô — kênh nào cũng nhận nhạc cụ/thể loại nào.
+    chosen = _lookup_channel_by_id(channel_id) if channel_id else None
+    if channel_id and not chosen:
+        raise RuntimeError("Kênh YouTube đã chọn không còn trong ⚙️ Cài đặt — chọn lại kênh.")
+    channel_id = chosen["id"] if chosen else None
+    intro_mode = vconfig.normalize_intro_mode(intro_mode)
+    cast_mode = vconfig.normalize_cast_mode(cast_mode)
+    if chosen:
+        channel_name = chosen.get("channel_name") or channel_name
+    styles_cycle: list[str] = []
+    if (video_style or "").strip().lower() in ("", "channel"):
+        m = channel_looks.mapping_for(instrument, music_style, channel_id=channel_id,
+                                      music_line=music_line)
+        if m:
+            recent = channel_looks.recent_channel_styles(m)
+            styles_cycle = [channel_looks.style_for_channel(m, recent, offset=i)
+                            for i in range(count)]
+    style_key = (styles_cycle[0] if styles_cycle
+                 else channel_looks.resolve_video_style(video_style, instrument, music_style,
+                                                        channel_id=channel_id,
+                                                        music_line=music_line))
+    if not music_style:
+        raise RuntimeError("Thiếu thể loại nhạc cho lô sản xuất.")
+
+    tgt = int(target_tracks) if target_tracks else int(vconfig.SUNO.target_tracks)
+    mca = (int(max_create_actions) if max_create_actions
+           else int(vconfig.SUNO.max_create_actions))
+
+    # Chỉ 1 lô chạy một lúc (worker Suno/Video tuần tự) — chặn cả lần bấm lại khi
+    # trình duyệt đã báo timeout nhưng server vẫn đang tạo lô trước đó.
+    active = _active_batch_key()
+    if active:
+        raise RuntimeError("Đang có 1 lô sản xuất chạy — đợi lô đó xong hoặc huỷ "
+                           "rồi mới tạo lô mới (tránh tạo trùng).")
+    if not _create_lock.acquire(blocking=False):
+        raise RuntimeError("Đang tạo 1 lô khác (AI đang nghĩ ý tưởng) — đợi ít phút, "
+                           "lô sẽ hiện ở thanh tiến độ.")
+    try:
+        api_config = get_api_config_from_db(str(DB_PATH))
+        ideas = batch_ideas.generate_batch_ideas(
+            count, instrument, style_key, theme, api_config, music_style=music_style,
+            cast_mode=cast_mode)
+        return _create_batch_rows(ideas, count, instrument, music_style, style_key,
+                                  theme, channel_name, tgt, mca, mix_duration_minutes,
+                                  styles_cycle=styles_cycle, channel_id=channel_id,
+                                  intro_mode=intro_mode, cast_mode=cast_mode,
+                                  music_line=music_line)
+    finally:
+        _create_lock.release()
 
 
 def create_cover_mixset(name: str, song_lines: list[str], music_style: str,
@@ -457,61 +544,94 @@ def _cover_chain(batch_key: str, project_id: int, source_ids: list[int],
     def say(message: str) -> None:
         _mixset_message(batch_key, prefix + message)
 
-    audio_only = True      # Cover Audio Tool: luôn chỉ làm audio
-    if _verify_audio(project_id)[0]:
+    audio_only = _is_audio_only(project_id)
+    if audio_only and _verify_audio(project_id)[0]:
+        return
+    # Resume không được chạy lại Suno/đốt credit nếu chuỗi đã tới Video/Upload.
+    final_dir, project_name = _project_paths(project_id)
+    if not audio_only and (final_dir / "final.mp4").is_file():
+        if not _has_youtube_draft(project_id):
+            from backend.video import service as video_service
+            with Session(engine) as session:
+                project = session.get(Project, project_id)
+            video_job_manager.submit(
+                project_id, "upload", video_service.step_upload_youtube,
+                project_name, (project.instrument if project else "") or "",
+                (project.music_style if project else "") or "")
+            while video_job_manager.is_busy() and not ev.is_set():
+                say("Đang lưu bản nháp YouTube…")
+                time.sleep(5)
+        ok, detail = _verify_product(project_id)
+        if not ok:
+            raise RuntimeError(f"Chưa hoàn tất: {detail}.")
         return
 
+    # Bài mới ChatGPT sáng tác: viết lời (nếu chưa có), không tải bài gốc/tempo.
+    ai_mode = _ensure_ai_lyrics(project_id, say)
     with Session(engine) as session:
         sources = [session.get(SourceSong, sid) for sid in source_ids]
-        nct_ids = [s.id for s in sources if s and
+        need_cover: set[int] = set()
+        for s in sources:
+            if not s or s.status in _INACTIVE_SOURCE:
+                continue
+            has_cover = session.exec(select(CoverSong).where(
+                CoverSong.source_id == s.id)).first() is not None
+            if (s.suno_status != "done" or not has_cover) and s.status != "manual":
+                need_cover.add(s.id)
+        nct_ids = [s.id for s in sources if s and s.id in need_cover and
                    (not s.file_path or not Path(s.file_path).is_file()
                     or not (s.lyrics_text or "").strip())]
-    if nct_ids:
+    if nct_ids and not ai_mode:
         nct_jobs.submit(nct_ids)
         if not _wait_cover_worker(batch_key, nct_jobs.status, ev, 4 * 3600,
                                   "Đang tải bài gốc", prefix):
             raise RuntimeError("Dừng/hết giờ khi tải bài gốc.")
-    with Session(engine) as session:
-        project = session.get(Project, project_id)
-        sources = [session.get(SourceSong, sid) for sid in source_ids]
-        missing_lyrics = [s for s in sources if s and s.status not in _INACTIVE_SOURCE
-                          and not (s.lyrics_text or "").strip()]
-        if missing_lyrics:
-            for src in missing_lyrics:
-                src.status = "skipped_no_lyrics"
-                src.error = ("Không tìm được lyrics — tự loại khỏi Mix Set, "
-                             "không đưa sang Suno Cover.")
-                src.tempo_factor, src.tempo_file_path = 1.0, ""
-                session.add(src)
+    if need_cover and not ai_mode:
+        with Session(engine) as session:
+            project = session.get(Project, project_id)
+            sources = [session.get(SourceSong, sid) for sid in source_ids]
+            missing_lyrics = [s for s in sources if s and s.id in need_cover
+                              and s.status not in _INACTIVE_SOURCE
+                              and not (s.lyrics_text or "").strip()]
+            if missing_lyrics:
+                for src in missing_lyrics:
+                    src.status = "skipped_no_lyrics"
+                    src.error = ("Không tìm được lyrics — tự loại khỏi Mix Set, "
+                                 "không đưa sang Suno Cover.")
+                    src.tempo_factor, src.tempo_file_path = 1.0, ""
+                    session.add(src)
+                session.commit()
+                say(f"Đã tự loại {len(missing_lyrics)} bài không tìm được lyrics.")
+            active_sources = [s for s in sources if s and s.status not in _INACTIVE_SOURCE]
+            if not active_sources:
+                raise RuntimeError("Không còn bài nào có lyrics để tiếp tục Mix Set.")
+            todo_sources = [s for s in active_sources if s.id in need_cover]
+            missing_files = [s.query for s in todo_sources if not s.file_path
+                             or not Path(s.file_path).is_file()]
+            if missing_files:
+                raise RuntimeError("Chưa tải đủ file bài gốc: " +
+                                   "; ".join(missing_files[:5]))
+            auto_tempo = nct_jobs.AUTO_TEMPO_FACTOR
+            if todo_sources:
+                say(f"Đã tải đủ bài gốc — đang xuất tempo {auto_tempo:g}×.")
+            for src in todo_sources:
+                adjusted = Path(src.tempo_file_path) if src.tempo_file_path else None
+                if abs(float(src.tempo_factor or 1.0) - auto_tempo) >= 0.0005 or not adjusted or not adjusted.is_file():
+                    exported = tempo.export_file(
+                        Path(src.file_path), src.id, project.id, project.name,
+                        src.title, src.artist, src.query, auto_tempo)
+                    src.tempo_factor = auto_tempo
+                    src.tempo_file_path = str(exported)
+                    src.suno_song_ids = src.suno_editor_song_id = ""
+                    session.add(src)
             session.commit()
-            say(f"Đã tự loại {len(missing_lyrics)} bài không tìm được lyrics.")
-        sources = [s for s in sources if s and s.status not in _INACTIVE_SOURCE]
-        if not sources:
-            raise RuntimeError("Không còn bài nào có lyrics để tiếp tục Mix Set.")
-        missing_files = [s.query for s in sources if not s.file_path
-                         or not Path(s.file_path).is_file()]
-        if missing_files:
-            raise RuntimeError("Chưa tải đủ file bài gốc: " +
-                               "; ".join(missing_files[:5]))
-        auto_tempo = nct_jobs.AUTO_TEMPO_FACTOR
-        say(f"Đã tải đủ bài gốc — đang xuất tempo {auto_tempo:g}×.")
-        for src in sources:
-            adjusted = Path(src.tempo_file_path) if src.tempo_file_path else None
-            if abs(float(src.tempo_factor or 1.0) - auto_tempo) >= 0.0005 or not adjusted or not adjusted.is_file():
-                exported = tempo.export_file(
-                    Path(src.file_path), src.id, project.id, project.name,
-                    src.title, src.artist, src.query, auto_tempo)
-                src.tempo_factor = auto_tempo
-                src.tempo_file_path = str(exported)
-                src.suno_song_ids = src.suno_editor_song_id = ""
-                session.add(src)
-        session.commit()
 
     with Session(engine) as session:
         cover_ids = []
         for sid in source_ids:
             src = session.get(SourceSong, sid)
-            if not src or src.status in _INACTIVE_SOURCE or not src.lyrics_text.strip():
+            if (not src or src.status in _INACTIVE_SOURCE
+                    or src.status == "manual" or not src.lyrics_text.strip()):
                 continue
             has_cover = session.exec(select(CoverSong).where(
                 CoverSong.source_id == sid)).first() is not None
@@ -524,9 +644,49 @@ def _cover_chain(batch_key: str, project_id: int, source_ids: list[int],
             raise _StopAll("Dừng/hết giờ khi làm cover Suno.")
     with Session(engine) as session:
         sources = [session.get(SourceSong, sid) for sid in source_ids]
-        bad = [s.query for s in sources if not s or s.suno_status != "done"]
-        if bad:
-            raise _StopAll("Một số bài Suno chưa xong: " + "; ".join(bad[:5]))
+        active_sources = [s for s in sources if s and s.status not in _INACTIVE_SOURCE]
+        if not active_sources:
+            raise RuntimeError("Không còn bài hợp lệ trong project.")
+        bad_sources = [s for s in active_sources
+                       if s.status != "manual" and s.suno_status != "done"]
+        if bad_sources:
+            bad_names = "; ".join((s.query or s.title or f"#{s.id}") for s in bad_sources[:5])
+            # Chỉ dừng toàn bộ lô (_StopAll) khi gặp lỗi mức tài khoản / trình duyệt / giao diện
+            # khiến các bài tiếp theo chắc chắn cũng không chạy được. Nếu bài hiện tại bị Suno
+            # từ chối lyrics bản quyền (rejected) hoặc lỗi dữ liệu riêng lẻ của bài đó, chỉ báo
+            # RuntimeError để Track lẻ ghi nhận lỗi bài này rồi tự động sang bài kế tiếp.
+            def _is_account_or_browser_halt(src: SourceSong) -> bool:
+                if src.suno_status == "stopped":
+                    return True
+                if src.suno_status == "rejected":
+                    return False
+                err = (src.suno_error or "").casefold()
+                return any(
+                    kw in err
+                    for kw in (
+                        "chưa đăng nhập",
+                        "credit",
+                        "captcha",
+                        "không chắc suno đã nhận lệnh",
+                        "trình duyệt suno đã bị đóng",
+                        "suno_ui_changed",
+                        "sunouichanged",
+                        "không thấy nút",
+                        "không đưa được form",
+                    )
+                )
+
+            if any(_is_account_or_browser_halt(s) for s in bad_sources):
+                detail_err = next((s.suno_error for s in bad_sources if s.suno_error), "")
+                raise _StopAll(
+                    f"Một số bài Suno chưa xong: {bad_names}"
+                    + (f" ({detail_err[:180]})" if detail_err else "")
+                )
+            reasons = "; ".join(
+                f"{s.query or s.title}: {(s.suno_error or s.suno_status)[:140]}"
+                for s in bad_sources[:3]
+            )
+            raise RuntimeError(f"Suno không tạo được bài này ({reasons})")
         chain_project = session.get(Project, project_id)
         keep_all_versions = bool(chain_project and
                                  getattr(chain_project, "kind", "") == "single")
@@ -534,7 +694,9 @@ def _cover_chain(batch_key: str, project_id: int, source_ids: list[int],
         # Suno trong project; video dùng bản 1 (chọn tường minh bên dưới).
         # Mix Set: mỗi dòng = đúng một bài trong mix, nên chỉ giữ phiên bản đầu;
         # phiên bản thứ hai đưa vào thùng rác track để vẫn khôi phục thủ công.
-        for src in ([] if keep_all_versions else sources):
+        for src in ([] if keep_all_versions else active_sources):
+            if src.status == "manual":
+                continue
             songs = session.exec(select(CoverSong).where(
                 CoverSong.source_id == src.id).order_by(CoverSong.position,
                                                         CoverSong.id)).all()
@@ -550,6 +712,8 @@ def _cover_chain(batch_key: str, project_id: int, source_ids: list[int],
         time.sleep(5)
     if ev.is_set():
         raise RuntimeError("Đã huỷ.")
+    if audio_only:
+        _align_project_lyrics(batch_key, project_id, ev, prefix)
     with Session(engine) as session:
         project = session.get(Project, project_id)
         is_single = bool(project and (getattr(project, "kind", "") == "single"))
@@ -562,11 +726,31 @@ def _cover_chain(batch_key: str, project_id: int, source_ids: list[int],
         ok, detail = _verify_audio(project_id)
         if not ok:
             raise RuntimeError(f"Chưa hoàn tất audio: {detail}.")
-        say("Đã xong audio (chế độ Chỉ audio) — không dựng video.")
+        say("Đã xong audio + AI căn lời (chế độ Chỉ audio) — không dựng video.")
         return
     if audio_only:
-        say("Đã đủ cover — ghép Mix Set (chế độ Chỉ audio, không dựng video).")
+        if _verify_audio(project_id)[0]:
+            say("Đã xong Mix Set + AI căn lời (chế độ Chỉ audio) — không dựng video.")
+            return
+        say("Đã đủ cover + AI căn lời — ghép Mix Set (chế độ Chỉ audio, không dựng video).")
         mixes.start_mix_for_project(project_id, force_video=False)
+    elif is_single:
+        # Track lẻ: tuyệt đối không render Mix một bài. Dùng trực tiếp cover đã
+        # master rồi chuyển sang Video; service tự lấy đúng Track/CoverSong.
+        from backend.video import service as video_service
+        audio = _first_cover_audio(source_ids) or video_service.find_latest_audio(
+            project_id, project_ctx["name"])
+        if not audio:
+            raise RuntimeError("Track lẻ chưa có file cover/master để dựng video.")
+        say("Đã đủ cover — bỏ qua Mix, chuyển thẳng sang dựng Video.")
+        video_job_manager.submit(
+            project_id, "full", video_service.run_full_video,
+            project_ctx["name"], audio, None, project_ctx["name"],
+            project_ctx["idea"] or None, project_ctx["style"],
+        )
+    else:
+        say("Đã đủ cover — bắt đầu ghép Mix Set.")
+        mixes.start_mix_for_project(project_id, force_video=True)
 
     idle = 0
     deadline = time.time() + 12 * 3600
@@ -654,17 +838,150 @@ def audio_folder(pid: int) -> Optional[Path]:
     return None
 
 
+def _unaligned_cover_count(pid: int) -> int:
+    """Số bản cover hoạt động còn tồn tại file trên ổ đĩa nhưng chưa được AI căn lời xong
+    (tính cả Track hoạt động chưa kịp đồng bộ dòng CoverSong)."""
+    with Session(engine) as session:
+        tracks = session.exec(select(Track).where(Track.project_id == pid)).all()
+        songs_by_tid = {
+            s.track_id: s for s in session.exec(select(CoverSong).where(
+                CoverSong.project_id == pid)).all()
+            if s.track_id is not None
+        }
+        count = 0
+        for track in tracks:
+            if not (track.filepath and Path(track.filepath).is_file()):
+                continue
+            song = songs_by_tid.get(track.id)
+            if song is None or song.align_status not in ("done", "edited"):
+                count += 1
+        return count
+
+
+def _align_project_lyrics(batch_key: str, project_id: int,
+                          ev: threading.Event, prefix: str = "") -> None:
+    """Đồng bộ CoverSong + lời bài gốc, chạy AI căn lời (tab ③ Lời bài hát)
+    và xuất sẵn file lời .srt cho các bản cover / bản mix."""
+    from backend.cover import jobs as align_jobs
+    from backend.cover.lyrics_export import export_song_srt_files
+    from backend.cover.mix_export import export_mix_audio
+    from backend.models import Mix
+    from backend.routers.cover import sync_songs
+
+    with Session(engine) as session:
+        pairs = sync_songs(session, project_id)
+        changed = False
+        for song, _track in pairs:
+            if song.source_id is None:
+                continue
+            src = session.get(SourceSong, song.source_id)
+            if src is None:
+                continue
+            if not song.lyrics_text.strip() and (src.lyrics_text or "").strip():
+                song.lyrics_text = src.lyrics_text
+                session.add(song)
+                changed = True
+            if not song.artist and src.artist:
+                song.artist = src.artist
+                session.add(song)
+                changed = True
+        if changed:
+            session.commit()
+        to_align = [s.id for s, t in pairs
+                    if t and t.filepath and Path(t.filepath).is_file()
+                    and s.align_status in ("none", "failed")
+                    and not align_jobs.is_queued(s.id)]
+    if to_align:
+        align_jobs.submit(project_id, to_align)
+    if not _wait_cover_worker(
+            batch_key, lambda: align_jobs.status(project_id), ev,
+            4 * 3600, "Đang AI căn lời bài hát", prefix):
+        raise RuntimeError("Dừng/hết giờ khi AI căn lời bài hát.")
+    with Session(engine) as session:
+        project = session.get(Project, project_id)
+        pairs = sync_songs(session, project_id)
+        failed = [s for s, t in pairs
+                  if t and t.filepath and Path(t.filepath).is_file()
+                  and s.align_status not in ("done", "edited")]
+        if failed:
+            first = failed[0]
+            why = first.align_error or f"trạng thái {first.align_status}"
+            raise RuntimeError(
+                f"AI căn lời chưa xong ({len(failed)} bài — {first.title}: {why})")
+        for s, t in pairs:
+            if t and t.filepath and Path(t.filepath).is_file():
+                export_song_srt_files(t.filepath, s.lyrics_json)
+        if project and (getattr(project, "kind", "") or "mixset") != "single":
+            mixes_done = session.exec(select(Mix).where(
+                Mix.project_id == project_id, Mix.status == "completed")).all()
+            existing_mix = next(
+                (Path(m.output_dir) / "mix.wav" for m in reversed(mixes_done)
+                 if m.output_dir and (Path(m.output_dir) / "mix.wav").is_file()),
+                None)
+            if existing_mix is not None:
+                export_mix_audio(project.id, project.name, existing_mix)
+
+
 def _verify_audio(pid: int) -> tuple[bool, str]:
-    """Chế độ Chỉ audio: Track lẻ cần ít nhất 1 bản cover; Mix Set cần bản mix."""
+    """Chế độ Chỉ audio: Track lẻ cần đủ bản cover đang hoạt động trong DB + AI căn lời;
+    Mix Set cần thêm bản mix mới nhất + AI căn lời.
+    Tuyệt đối KHÔNG coi file cũ còn sót trên đĩa của các bản đã xoá vào Thùng rác
+    (DeletedTrack) là đã xong khi SourceSong đang lỗi/chưa tạo xong cover."""
     from backend.cover.mix_export import MIX_AUDIO_DIR
+    from backend.models import Mix
+
+    with Session(engine) as session:
+        proj = session.get(Project, pid)
+        if proj is None or getattr(proj, "deleted_at", None):
+            return (False, "project không tồn tại")
+        kind = getattr(proj, "kind", "") or "mixset"
+        active_sources = [
+            s for s in session.exec(select(SourceSong).where(
+                SourceSong.project_id == pid)).all()
+            if s.status not in _INACTIVE_SOURCE
+        ]
+        live_tracks = [
+            t for t in session.exec(select(Track).where(Track.project_id == pid)).all()
+            if t.filepath and Path(t.filepath).is_file()
+        ]
+        live_track_ids = {t.id for t in live_tracks if t.id is not None}
+        covered_source_ids = {
+            cs.source_id
+            for cs in session.exec(select(CoverSong).where(
+                CoverSong.project_id == pid)).all()
+            if cs.source_id is not None and cs.track_id in live_track_ids
+        }
+        mixes_done = session.exec(select(Mix).where(
+            Mix.project_id == pid, Mix.status == "completed")).all()
+
+    if active_sources:
+        pending_suno = [
+            s for s in active_sources
+            if (s.status != "manual" and s.suno_status != "done")
+            or (s.id not in covered_source_ids)
+        ]
+        if pending_suno:
+            return (False, f"còn {len(pending_suno)} bài gốc chưa xong Suno Cover")
+
+    if not live_tracks:
+        return (False, "chưa có bản cover hoạt động trong project")
+
+    unaligned = _unaligned_cover_count(pid)
+    if unaligned > 0:
+        return (False, f"còn {unaligned} bản cover chưa AI căn lời")
+
     folder = audio_folder(pid)
     if folder is None:
         return (False, "chưa có file audio")
-    with Session(engine) as session:
-        proj = session.get(Project, pid)
-        kind = (getattr(proj, "kind", "") if proj else "") or "mixset"
-    if kind != "single" and folder.name != MIX_AUDIO_DIR:
-        return (False, "chưa ghép xong bản mix")
+    if kind != "single":
+        if folder.name != MIX_AUDIO_DIR:
+            return (False, "chưa ghép xong bản mix")
+        valid_mixes = [
+            m for m in mixes_done
+            if m.output_dir and (Path(m.output_dir) / "mix.wav").is_file()
+        ]
+        if not valid_mixes:
+            return (False, "chưa ghép xong bản mix")
     return (True, f"audio đã có trong {folder}")
 
 
@@ -704,6 +1021,45 @@ def _run_cover_mixset(batch_key: str, project_id: int,
 
 _COVER_KINDS = ("cover_mixset", "cover_singles")
 _INACTIVE_SOURCE = ("skipped_no_lyrics", "excluded")
+_UNTRIED_SOURCE = ("queued", "running", "stopped")
+AI_SOURCE = "ai_original"     # bài mới ChatGPT sáng tác (không có bài gốc)
+AI_MUSIC_SOURCE = "ai_lyrics"  # Project.music_source của kiểu sáng tác ChatGPT
+
+
+def _is_missing_lyrics(s: SourceSong) -> bool:
+    """Bài ĐÃ chạy tải nhạc gốc nhưng không có lời (chờ dán tay / bỏ qua).
+    Bài còn đang xếp hàng chưa tải (queued/running/stopped) KHÔNG phải bài thiếu lời."""
+    return (
+        s.status not in (*_INACTIVE_SOURCE, *_UNTRIED_SOURCE, AI_SOURCE)
+        and not (s.lyrics_text or "").strip()
+    )
+
+
+def revive_untried_sources(session: Session, batch_key: Optional[str] = None) -> int:
+    """Khôi phục các SourceSong chưa từng tải nhạc gốc (file_path và title đều trống)
+    nhưng từng bị đồng hồ 5 phút cũ đánh dấu nhầm sang skipped_no_lyrics."""
+    if batch_key:
+        rows = _batch_sources(session, batch_key)
+    else:
+        rows = session.exec(
+            select(SourceSong).join(Project, SourceSong.project_id == Project.id)
+            .where(Project.deleted_at == None)  # noqa: E711
+        ).all()
+    revived = 0
+    for s in rows:
+        if (
+            s.status == "skipped_no_lyrics"
+            and not (s.file_path or "").strip()
+            and not (s.title or "").strip()
+            and "5 phút" in (s.error or "")
+        ):
+            s.status = "queued"
+            s.error = None
+            session.add(s)
+            revived += 1
+    if revived:
+        session.commit()
+    return revived
 
 
 def _batch_sources(session: Session, batch_key: str) -> list[SourceSong]:
@@ -807,6 +1163,212 @@ def create_cover_singles(song_lines: list[str], music_style: str,
     return get_batch(batch_key)
 
 
+def _ai_api_config():
+    from backend.core_bridge import get_api_config_from_db
+    from backend.database import DB_PATH
+    return get_api_config_from_db(str(getattr(engine.url, "database", None) or DB_PATH))
+
+
+def _ai_concept_text(concept: dict) -> str:
+    parts = [concept.get("concept") or ""]
+    if concept.get("mood"):
+        parts.append(f"Cảm xúc: {concept['mood']}.")
+    if concept.get("pov"):
+        parts.append(f"Ngôi kể: {concept['pov']}.")
+    return " ".join(p.strip() for p in parts if p and p.strip())[:1500]
+
+
+def _ensure_ai_lyrics(project_id: int, say=None) -> bool:
+    """Project kiểu «Sáng tác bằng ChatGPT» → viết lời nếu bài chưa có lời.
+    Trả True nếu là project AI (dù đã có lời sẵn), False với project cover thường.
+    Lỗi thiếu API key → _StopAll (bài nào cũng sẽ lỗi như nhau)."""
+    from backend.cover import ai_songwriter
+    with Session(engine) as session:
+        project = session.get(Project, project_id)
+        if not project or getattr(project, "music_source", "") != AI_MUSIC_SOURCE:
+            return False
+        src = session.exec(select(SourceSong).where(
+            SourceSong.project_id == project_id).order_by(
+            SourceSong.position, SourceSong.id)).first()
+        if src is None:
+            raise RuntimeError("Project sáng tác AI không có bài nào.")
+        if (src.lyrics_text or "").strip():
+            return True
+        concept = {"title": src.title or project.name,
+                   "concept": project.description or project.video_idea or "",
+                   "vocal_gender": src.vocal_gender or ""}
+        music_style, music_line = project.music_style or "", project.music_line or ""
+        avoid = []
+        if project.batch_id:
+            avoid = [p.name for p in session.exec(select(Project).where(
+                Project.batch_id == project.batch_id,
+                Project.id != project_id)).all() if p.name]
+        has_outputs = session.exec(select(CoverSong).where(
+            CoverSong.source_id == src.id)).first() is not None
+        sid = src.id
+    if say:
+        say(f"ChatGPT đang sáng tác lời «{concept['title']}»…")
+    try:
+        song = ai_songwriter.write_song(
+            concept, music_style=music_style, music_line=music_line,
+            api_config=_ai_api_config(), avoid_titles=avoid, log=say)
+    except ai_songwriter.SongwriterError as exc:
+        if "API key" in str(exc):
+            raise _StopAll(str(exc)) from exc
+        raise RuntimeError(str(exc)) from exc
+    with Session(engine) as session:
+        project = session.get(Project, project_id)
+        src = session.get(SourceSong, sid)
+        src.lyrics_text = song["lyrics"]
+        src.lyrics_suno_text = ""
+        src.suno_style_signature = ""
+        if song.get("vocal_gender") and not src.vocal_gender:
+            src.vocal_gender = song["vocal_gender"]
+        if not has_outputs and song.get("title"):
+            # Chưa có file nào → đổi tên theo tên bài ChatGPT chốt sau khi sửa.
+            src.title = src.query = song["title"]
+            if project and getattr(project, "kind", "") == "single":
+                project.name = song["title"]
+                session.add(project)
+        src.error = None
+        session.add(src)
+        session.commit()
+    notes = song.get("notes") or {}
+    if say and notes.get("rhyme_scheme"):
+        say(f"Lời «{song['title']}» xong — vần {notes['rhyme_scheme']}"
+            + (f", hook: {notes['hook']}" if notes.get("hook") else "") + ".")
+    return True
+
+
+def create_ai_songs(count: int, theme: str, music_style: str, video_style: str, *,
+                    music_line: str = "", channel_id: Optional[int] = None,
+                    intro_mode: str = "thumbnail", cast_mode: str = "character_pet",
+                    footage_scene_mode: str = "auto",
+                    creative_instrument: bool = True, audio_only: bool = False,
+                    auto_run: bool = True) -> dict:
+    """«Sáng tác bằng ChatGPT»: 1 chủ đề → N bài MỚI, mỗi bài 1 project Track lẻ.
+    ChatGPT lên ý tưởng + tên bài ngay khi tạo; lời viết theo luật vần/cấu trúc;
+    AI Music Director dựng Styles/thông số; Suno Create từ đầu (không Cover); sau
+    đó tải → master → (căn lời) → video/nháp YouTube như Track lẻ."""
+    from backend.cover import ai_songwriter
+    from backend.cover.style_prompt import NO_CREATIVE_INSTRUMENT
+    from backend.video import channel_looks, config as vconfig
+    from backend.video.service import _lookup_channel_by_id
+
+    music_style = (music_style or "").strip()
+    music_line = (music_line or "").strip()
+    theme = " ".join((theme or "").split())
+    count = int(count or 0)
+    if not music_style:
+        raise RuntimeError("Thiếu thể loại nhạc.")
+    if not theme:
+        raise RuntimeError("Hãy nhập chủ đề / ý tưởng cho bài hát.")
+    if not 1 <= count <= ai_songwriter.MAX_COUNT:
+        raise RuntimeError(f"Số bài phải từ 1 đến {ai_songwriter.MAX_COUNT}.")
+    if _active_batch_key():
+        raise RuntimeError("Đang có một Mix Set/lô sản xuất chạy — đợi xong hoặc huỷ trước.")
+    chosen = _lookup_channel_by_id(channel_id) if channel_id else None
+    if channel_id and not chosen:
+        raise RuntimeError("Kênh YouTube đã chọn không còn trong Cài đặt.")
+    channel_id = chosen["id"] if chosen else None
+    try:
+        concepts = ai_songwriter.plan_concepts(
+            count, theme, music_style=music_style, music_line=music_line,
+            api_config=_ai_api_config())
+    except ai_songwriter.SongwriterError as exc:
+        raise RuntimeError(str(exc)) from exc
+    styles_cycle: list[str] = []
+    if (video_style or "").strip().lower() in ("", "channel"):
+        m = channel_looks.mapping_for("", music_style, channel_id=channel_id,
+                                      music_line=music_line)
+        if m:
+            recent = channel_looks.recent_channel_styles(m)
+            styles_cycle = [channel_looks.style_for_channel(m, recent, offset=i)
+                            for i in range(len(concepts))]
+    style_key = (styles_cycle[0] if styles_cycle else channel_looks.resolve_video_style(
+        video_style, "", music_style, channel_id=channel_id, music_line=music_line))
+    intro_mode = vconfig.normalize_intro_mode(intro_mode)
+    cast_mode = vconfig.normalize_cast_mode(cast_mode)
+    footage_scene_mode = (footage_scene_mode if footage_scene_mode in
+                          ("auto", "character_screen", "screen_only") else "auto")
+    batch_key = uuid.uuid4().hex
+    params = {
+        "kind": "cover_singles", "ai_lyrics": True, "song_count": len(concepts),
+        "music_style": music_style, "music_line": music_line,
+        "video_style": ("channel:" + ",".join(dict.fromkeys(styles_cycle))
+                        if styles_cycle else style_key),
+        "theme": theme, "channel_id": channel_id,
+        "intro_mode": intro_mode, "cast_mode": cast_mode,
+        "footage_scene_mode": footage_scene_mode,
+        "creative_instrument": bool(creative_instrument),
+        "audio_only": bool(audio_only), "auto_run": bool(auto_run),
+    }
+    instrument = "" if creative_instrument else NO_CREATIVE_INSTRUMENT
+    with Session(engine) as session:
+        first_id = None
+        for i, c in enumerate(concepts):
+            idea = _ai_concept_text(c)
+            project = Project(
+                name=c["title"], description=idea, video_idea=f"{theme}. {idea}"[:2000],
+                video_style=styles_cycle[i] if styles_cycle else style_key,
+                instrument="", music_style=music_style, music_line=music_line,
+                channel_id=channel_id, intro_mode=intro_mode, cast_mode=cast_mode,
+                footage_scene_mode=footage_scene_mode,
+                creative_instrument=bool(creative_instrument),
+                music_source=AI_MUSIC_SOURCE, auto_video=not audio_only,
+                auto_upload=not audio_only, batch_id=batch_key, kind="single")
+            session.add(project)
+            session.flush()
+            first_id = first_id or project.id
+            session.add(SourceSong(
+                project_id=project.id, position=1, query=c["title"], title=c["title"],
+                artist="", status=AI_SOURCE, vocal_gender=c.get("vocal_gender") or "",
+                featured_instrument=instrument))
+        run = BatchRun(
+            batch_key=batch_key, total=len(concepts), status="running",
+            current_index=0, current_project_id=first_id,
+            params_json=json.dumps(params, ensure_ascii=False),
+            message=f"ChatGPT đã lên {len(concepts)} ý tưởng bài mới — bắt đầu viết lời.")
+        session.add(run)
+        session.commit()
+
+    _cancel_flags[batch_key] = threading.Event()
+    target = _run_cover_singles if auto_run else _write_ai_lyrics_only
+    t = threading.Thread(target=target, args=(batch_key,),
+                         name=f"aisongs-{batch_key[:8]}", daemon=True)
+    _threads[batch_key] = t
+    t.start()
+    return get_batch(batch_key)
+
+
+def _write_ai_lyrics_only(batch_key: str) -> None:
+    """«Chỉ tạo, tôi tự chạy»: ChatGPT viết lời cho mọi bài rồi dừng — không
+    chạy Suno. Người dùng tự bấm Suno ở tab ② hoặc «🎧 Chạy tự động»."""
+    ev = _cancel_flags.get(batch_key) or threading.Event()
+    with Session(engine) as session:
+        plan = [(p.id, p.name) for p in session.exec(select(Project).where(
+            Project.batch_id == batch_key, Project.deleted_at == None)  # noqa: E711
+            .order_by(Project.id)).all()]
+    total, done, errors = len(plan), 0, []
+    for idx, (pid, name) in enumerate(plan):
+        if ev.is_set():
+            return _finish(batch_key, "cancelled", f"Đã huỷ ở bài {idx + 1}/{total}.")
+        prefix = f"Bài {idx + 1}/{total} «{name}»: "
+        try:
+            _ensure_ai_lyrics(pid, lambda m, p=prefix: _mixset_message(batch_key, p + m))
+            done += 1
+            _mixset_message(batch_key, prefix + "đã có lời.", completed=done,
+                            current_index=idx, current_project_id=pid)
+        except _StopAll as exc:
+            return _finish(batch_key, "blocked", f"{prefix}{exc}")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"«{name}»: {exc}")
+    msg = f"ChatGPT đã viết lời {done}/{total} bài — chưa chạy Suno (bạn tự bấm)."
+    if errors:
+        msg += " Lỗi: " + "; ".join(errors[:3])[:400]
+    _finish(batch_key, "completed" if not errors else "blocked", msg)
+
+
 def _run_cover_singles(batch_key: str) -> None:
     """Chạy lần lượt từng project Track lẻ. Bài lỗi riêng (không tải được, thiếu
     lời…) → ghi lại rồi sang bài kế; lỗi chung (Suno/máy video bị chặn) → dừng lô."""
@@ -891,6 +1453,71 @@ def _run_cover_singles(batch_key: str) -> None:
     _finish(batch_key, "completed", f"Hoàn tất Track lẻ: {summary}.")
 
 
+def _create_batch_rows(ideas, count, instrument, music_style, style_key, theme,
+                       channel_name, tgt, mca, mix_duration_minutes,
+                       styles_cycle: Optional[list[str]] = None,
+                       channel_id: Optional[int] = None,
+                       intro_mode: str = "thumbnail",
+                       cast_mode: str = "character_pet",
+                       music_line: str = "") -> dict:
+    batch_key = uuid.uuid4().hex
+    params = {
+        "count": count, "instrument": instrument, "music_style": music_style,
+        "music_line": music_line,
+        "video_style": ("channel:" + ",".join(dict.fromkeys(styles_cycle))
+                        if styles_cycle else style_key),
+        "theme": theme, "channel_name": channel_name, "channel_id": channel_id,
+        "intro_mode": intro_mode, "cast_mode": cast_mode,
+        "target_tracks": tgt, "max_create_actions": mca,
+        "mix_duration_minutes": float(mix_duration_minutes),
+    }
+
+    with Session(engine) as session:
+        created_ids = []
+        for i, it in enumerate(ideas):
+            p = Project(
+                name=it["project_name"],
+                description=it["description"],
+                video_idea=it["video_idea"],
+                suno_idea=it["suno_idea"],
+                video_style=(styles_cycle[i % len(styles_cycle)] if styles_cycle
+                             else style_key),
+                instrument=instrument,
+                music_style=music_style,
+                music_line=music_line,
+                channel_id=channel_id,
+                intro_mode=intro_mode,
+                cast_mode=cast_mode,
+                music_source="suno",
+                auto_video=True,
+                auto_upload=True,
+                batch_id=batch_key,
+                mix_duration_minutes=float(mix_duration_minutes),
+            )
+            session.add(p)
+            session.commit()
+            session.refresh(p)
+            created_ids.append(p.id)
+
+        run = BatchRun(
+            batch_key=batch_key, total=count, status="running",
+            current_index=0, current_project_id=created_ids[0],
+            params_json=json.dumps(params, ensure_ascii=False),
+            message="Đã tạo N project — bắt đầu chạy tuần tự.",
+        )
+        session.add(run)
+        session.commit()
+        session.refresh(run)
+
+    _cancel_flags[batch_key] = threading.Event()
+    t = threading.Thread(target=_run_batch, args=(batch_key,),
+                         name=f"batch-{batch_key[:8]}", daemon=True)
+    _threads[batch_key] = t
+    t.start()
+
+    return get_batch(batch_key)
+
+
 def cancel_batch(batch_key: str) -> Optional[dict]:
     """Yêu cầu dừng lô: set cờ + huỷ job hiện tại (Suno/Video) của project đang chạy.
     Mix đang render (job_manager, khoá theo mix_id) để chạy nốt — không kéo dài."""
@@ -937,6 +1564,8 @@ def resume_batch(batch_key: str) -> Optional[dict]:
             return None
         params = json.loads(run.params_json or "{}")
         kind = params.get("kind", "")
+        if kind in _COVER_KINDS:
+            revive_untried_sources(session, batch_key=batch_key)
         project_id = run.current_project_id
         if kind == "cover_mixset" and not project_id:
             project = session.exec(select(Project).where(
@@ -948,7 +1577,7 @@ def resume_batch(batch_key: str) -> Optional[dict]:
                 .order_by(SourceSong.position, SourceSong.id)).all()
             active_sources = [s for s in sources
                               if s.status not in ("skipped_no_lyrics", "excluded")]
-            missing_lyrics = [s for s in active_sources if not (s.lyrics_text or "").strip()]
+            missing_lyrics = [s for s in active_sources if _is_missing_lyrics(s)]
             if missing_lyrics:
                 names = "; ".join((s.title or s.query or f"Bài #{s.id}")
                                   for s in missing_lyrics[:5])
@@ -1007,10 +1636,9 @@ def skip_missing_lyrics(batch_key: str, *, automatic: bool = False) -> Optional[
         sources = _batch_sources(session, batch_key)
         if not sources:
             raise ValueError("Không tìm thấy project của lô.")
-        missing = [s for s in sources if s.status not in ("skipped_no_lyrics", "excluded")
-                   and not (s.lyrics_text or "").strip()]
+        missing = [s for s in sources if _is_missing_lyrics(s)]
         keep = [s for s in sources if s.status not in ("skipped_no_lyrics", "excluded")
-                and (s.lyrics_text or "").strip()]
+                and ((s.lyrics_text or "").strip() or s.status in _UNTRIED_SOURCE)]
         if not missing:
             raise ValueError("Không còn bài nào thiếu lyrics để bỏ qua.")
         if not keep:
@@ -1235,23 +1863,19 @@ def _account_block(pid: int) -> Optional[str]:
     return err if any(m in low for m in _ACCOUNT_BLOCK_MARKERS) else None
 
 
-def _audio_done(pid: int) -> tuple[bool, str]:
-    """Cover Audio Tool: xong khi có mix.wav (Mix Set) hoặc cover đã có (bài lẻ)."""
-    from backend.models import Mix
-    with Session(engine) as session:
-        proj = session.get(Project, pid)
-        if proj and getattr(proj, "kind", "") == "single":
-            from backend.video import service as video_service
-            audio = video_service.find_latest_audio(pid, proj.name)
-            return (bool(audio), "đã có file cover" if audio else "thiếu file cover")
-        mixes = session.exec(select(Mix).where(Mix.project_id == pid)).all()
-    ok = any((m.status or "") == "completed" and m.output_dir
-             and (Path(m.output_dir) / "mix.wav").exists() for m in mixes)
-    return (ok, "đã có mix.wav" if ok else "chưa có mix.wav")
-
-
 def _verify_product(pid: int) -> tuple[bool, str]:
-    return _audio_done(pid)
+    """Sản phẩm CHỈ được tính là xong khi có final.mp4 VÀ đã lưu nháp YouTube —
+    không tin mỗi 'job đã chạy xong' (job video có thể hỏng mà Suno vẫn
+    COMPLETED, lúc đó cả 2 manager đều rảnh và dễ bị chấm nhầm là hoàn tất).
+    Lô «Chỉ audio»: xong khi đã có file audio (bản cover / bản mix)."""
+    if _is_audio_only(pid):
+        return _verify_audio(pid)
+    final = _project_paths(pid)[0] / "final.mp4"
+    if not final.exists():
+        return (False, "thiếu final.mp4")
+    if not _has_youtube_draft(pid):
+        return (False, "chưa có bản nháp YouTube")
+    return (True, "final.mp4 + bản nháp YouTube đã có")
 
 
 def _submit_stage(pid: int, ov: dict, *, resume: bool) -> Optional[str]:
@@ -1261,6 +1885,8 @@ def _submit_stage(pid: int, ov: dict, *, resume: bool) -> Optional[str]:
     hỏng ở khâu sau thì phải nối lại từ Mix / Video / Upload, nếu không sẽ đốt
     thêm credit Suno vô ích (hoặc resume lỗi vì batch đã terminal).
     """
+    from backend.video import service as video_service
+
     st = suno_service.batch_status(pid) or {}
     phase = st.get("phase")
     imported = int(st.get("imported_tracks") or 0)
@@ -1272,11 +1898,39 @@ def _submit_stage(pid: int, ov: dict, *, resume: bool) -> Optional[str]:
                                  dry_run=False, overrides=ov, resume=can_resume)
         return "suno"
 
-    if _audio_done(pid)[0]:
-        return "done"
-    from backend.routers.mixes import start_mix_for_project
-    start_mix_for_project(pid)
-    return "mix"
+    final_dir, name = _project_paths(pid)
+    if not (final_dir / "final.mp4").exists():
+        # Có mix chưa? Chưa thì chạy Mix (mix xong tự kéo sang Video).
+        from backend.models import Mix
+        with Session(engine) as session:
+            proj = session.get(Project, pid)
+            mixes = session.exec(select(Mix).where(Mix.project_id == pid)).all()
+            idea = (proj.video_idea if proj else "") or ""
+            style = (proj.video_style if proj else None)
+        done_mix = [m for m in mixes
+                    if (m.status or "") == "completed" and m.output_dir
+                    and (Path(m.output_dir) / "mix.wav").exists()]
+        if not done_mix:
+            from backend.routers.mixes import start_mix_for_project
+            start_mix_for_project(pid, force_video=True)
+            return "mix"
+        audio = str(Path(done_mix[-1].output_dir) / "mix.wav")
+        # Chạy lại Video luôn ở chế độ resume: GIỮ ảnh + clip đã tạo (restart từng
+        # xoá sạch 28 clip của lần trước chỉ vì bước sau lỗi).
+        video_job_manager.submit(pid, "full", video_service.run_full_video,
+                                 (name or "meditation"), audio, None, name,
+                                 (idea or None), style, mode="resume")
+        return "video"
+
+    if not _has_youtube_draft(pid):
+        with Session(engine) as session:
+            proj = session.get(Project, pid)
+            instrument = (proj.instrument if proj else "") or ""
+            style_music = (proj.music_style if proj else "") or ""
+        video_job_manager.submit(pid, "upload", video_service.step_upload_youtube,
+                                 name, instrument, style_music)
+        return "upload"
+    return "done"
 
 
 def _await_product_chain(batch_key: str, pid: int,

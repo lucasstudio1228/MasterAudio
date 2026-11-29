@@ -10,6 +10,7 @@ import ConfirmDialog from '../components/shared/ConfirmDialog';
 import {
   useActiveBatch,
   useBulkDeleteProjects,
+  useCreateAiSongs,
   useCreateFromList,
   useCreateMixSet,
   useCreateProject,
@@ -33,6 +34,7 @@ export default function ProjectsPage() {
   const navigate = useNavigate();
   const createMixSet = useCreateMixSet();
   const createFromList = useCreateFromList();
+  const createAiSongs = useCreateAiSongs();
   const deleteProject = useDeleteProject();
   const bulkDelete = useBulkDeleteProjects();
   const { data: usage, error: usageError } = useProjectDiskUsage();
@@ -120,6 +122,8 @@ export default function ProjectsPage() {
     (createMixSet.error as Error | null)?.message ??
     (createFromList.error as any)?.response?.data?.detail ??
     (createFromList.error as Error | null)?.message ??
+    (createAiSongs.error as any)?.response?.data?.detail ??
+    (createAiSongs.error as Error | null)?.message ??
     null;
 
   return (
@@ -291,7 +295,7 @@ export default function ProjectsPage() {
       <ProjectFormModal
         open={showForm}
         saving={createProject.isPending}
-        batchSaving={createMixSet.isPending || createFromList.isPending}
+        batchSaving={createMixSet.isPending || createFromList.isPending || createAiSongs.isPending}
         batchError={batchError}
         onSubmit={(data, { autoRun, ownCovers }) =>
           createProject.mutate(data, {
@@ -321,9 +325,21 @@ export default function ProjectsPage() {
             },
           })
         }
+        onSubmitAi={(data) =>
+          // Cả 2 chế độ đều chạy nền (lô): auto_run=false chỉ viết lời rồi dừng.
+          createAiSongs.mutate(data, {
+            onSuccess: (run) => {
+              localStorage.setItem(BATCH_KEY_STORAGE, run.batch_key);
+              setBatchKey(run.batch_key);
+              setGroup('single');
+              setShowForm(false);
+            },
+          })
+        }
         onClose={() => {
           createMixSet.reset();
           createFromList.reset();
+          createAiSongs.reset();
           setShowForm(false);
         }}
       />

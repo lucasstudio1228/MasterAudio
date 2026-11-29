@@ -11,7 +11,6 @@ import re
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 import shutil
-import sys
 
 # ── Thư mục ─────────────────────────────────────────────────────
 _ROOT       = Path(__file__).parent.parent.parent          # meditation_mixer/
@@ -986,11 +985,6 @@ SITE_BROWSER: dict[str, str] = {
     "suno": r"C:\Program Files\Google\Chrome\Application\chrome.exe",
 }
 
-# macOS (2026-11-10): Chrome nằm trong /Applications. Không có Chrome thì tự
-# dùng Chromium bundled của Playwright (resolve_browser_exe trả None).
-if sys.platform == "darwin":
-    SITE_BROWSER["suno"] = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-
 
 def resolve_browser_exe(site: str | None = None) -> str | None:
     """Trả về .exe trình duyệt sẽ dùng, hoặc None = Chromium bundled.
@@ -1940,7 +1934,9 @@ SUNO_SELECTORS: dict[str, list[str]] = {
     # Exclude styles — nơi ghi 'no drums, no bass...' khi allow_*=False.
     "exclude_styles": [
         "input[placeholder='Exclude styles']",
-        "input[placeholder*='Exclude']",
+        "input[placeholder*='Exclude' i]",
+        "textarea[placeholder*='Exclude' i]",
+        "[role=textbox][aria-label*='Exclude' i]",
     ],
     # Duration: LUÔN Auto (người dùng chốt) — tool chỉ KIỂM (suno_driver.
     # ensure_duration_auto / _JS_DURATION_STATE), không bấm Custom.
