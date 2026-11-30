@@ -43,6 +43,12 @@ from .suno_lyrics import (
 
 MAX_LYRICS_CHARS = LYRICS_LIMIT  # 5000
 MAX_STYLE_CHARS = 1000
+# Suno đọc Style dài/câu văn kém → beat dễ lỗi (người dùng báo 2026-11-30).
+# Style phải là danh sách thẻ ngắn, từ đơn giản: tối đa 400 ký tự, mỗi thẻ ≤ 6
+# từ, tối đa 16 thẻ, không câu văn.
+MAX_SIMPLE_STYLE_CHARS = 400
+MAX_STYLE_TAG_WORDS = 6
+MAX_STYLE_TAGS = 16
 MAX_REPAIR_ATTEMPTS = 3
 _FALLBACK_MODEL = "gpt-4o-mini"
 
@@ -627,6 +633,50 @@ def _contains_phrase(haystack: str, needle: str) -> bool:
     return bool(re.search(rf"(?<![a-z0-9]){re.escape(n)}(?![a-z0-9])", h))
 
 
+def simple_style_problems(style: str) -> list[str]:
+    """Lỗi khiến Style khó đọc với Suno: quá dài, quá nhiều thẻ, thẻ là câu văn."""
+    problems: list[str] = []
+    if len(style) > MAX_SIMPLE_STYLE_CHARS:
+        problems.append(
+            f"suno.style dài {len(style)} ký tự — Suno đọc Style dài kém, beat dễ lỗi. "
+            f"Viết lại NGẮN GỌN tối đa {MAX_SIMPLE_STYLE_CHARS} ký tự: danh sách thẻ ngắn, "
+            "từ đơn giản, ngăn cách bằng dấu phẩy.")
+    tags = [t.strip() for t in style.split(",") if t.strip()]
+    if len(tags) > MAX_STYLE_TAGS:
+        problems.append(
+            f"suno.style có {len(tags)} thẻ — tối đa {MAX_STYLE_TAGS} thẻ, chỉ giữ ý quan trọng nhất.")
+    long_tags = [t for t in tags if len(t.split()) > MAX_STYLE_TAG_WORDS
+                 or re.search(r"[.;:!?]\s|[.;:!?]$", t)]
+    if long_tags:
+        shown = "; ".join(f"«{t}»" for t in long_tags[:3])
+        problems.append(
+            f"suno.style có thẻ dài như câu văn ({shown}) — mỗi thẻ tối đa "
+            f"{MAX_STYLE_TAG_WORDS} từ đơn giản, không viết câu.")
+    return problems
+
+
+def simple_style(tags: list[str]) -> str:
+    """Ghép thẻ thành Style đạt luật Style ngắn: bỏ trùng, cắt thẻ dài, ≤ 400 ký tự."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in tags:
+        tag = " ".join(str(raw or "").replace(".", " ").split()).strip(" ,;:")
+        if len(tag.split()) > 4:
+            # Thẻ dài: giữ vế đầu trước "and/with/or" thay vì cắt ngang giữa cụm từ.
+            tag = re.split(r"\s+(?:and|with|or|plus|featuring)\s+", tag, maxsplit=1, flags=re.I)[0].strip()
+        if len(tag.split()) > MAX_STYLE_TAG_WORDS:
+            continue  # vẫn như câu văn → bỏ hẳn thẻ này
+        key = tag.casefold()
+        if not tag or key in seen:
+            continue
+        candidate = ", ".join([*out, tag])
+        if len(out) >= MAX_STYLE_TAGS or len(candidate) > MAX_SIMPLE_STYLE_CHARS:
+            break
+        out.append(tag)
+        seen.add(key)
+    return ", ".join(out)
+
+
 def _style_without_negations(style: str) -> str:
     """Loại bỏ các cụm phủ định 'no ... solo' / 'without ... solo' trước khi dò solo dương tính."""
     return re.sub(
@@ -763,6 +813,8 @@ def validate_director_package(
         errors.append(
             f"suno.style dài {len(style_clean)} ký tự, vượt giới hạn tối đa {MAX_STYLE_CHARS} ký tự của Suno."
         )
+    else:
+        errors.extend(simple_style_problems(style_clean))
 
     # Chặn lỗi nhầm sang nhạc không lời ở chế độ Cover.
     style_low = style_clean.casefold()
@@ -1104,36 +1156,31 @@ def build_local_director_package(
     mix_text = prof["mix"] if prof else "warm spacious vocal-forward production"
 
     voice_phrase = (
-        "expressive male lead vocals"
+        "male vocals"
         if vocal_gender == "male"
-        else "expressive female lead vocals"
+        else "female vocals"
         if vocal_gender == "female"
-        else "expressive male and female duet vocals"
+        else "male and female duet"
         if vocal_gender == "duet"
-        else "expressive natural lead vocals"
+        else "warm lead vocals"
     )
-    mood_hint = " ".join((description or "").split())[:140]
-    solo_style_part = ""
-    if solos:
-        joined_solos = ", ".join(canonicalize_instrument(x)[0] for x in solos)
-        solo_style_part = (
-            f"featuring an expressive 8-bar {joined_solos} solo spotlight with soulful phrasing, "
-        )
+    # Style NGẮN, thẻ đơn giản (2026-11-30): Suno đọc Style dài kém → beat lỗi.
+    solo_tags = [f"{canonicalize_instrument(x)[0]} solo" for x in solos]
+    mood_hint = " ".join((description or "").split())[:140]  # chỉ ghi vào analysis, không vào Style
 
-    style_parts = [
-        f"{genre_label}",
+    def _first_items(text: str, n: int) -> list[str]:
+        return [p.strip() for p in str(text or "").split(",") if p.strip()][:n]
+
+    style_text = simple_style([
+        genre_label,
         bpm_text,
-        "4/4 time",
-        groove_text,
-        music_text,
-        f"{solo_style_part}{voice_phrase}",
-        f"sung in {lang} with clear articulate pronunciation",
-        mood_hint if mood_hint else "emotional dynamic progression from intimate verse to soaring chorus",
-        mix_text,
-    ]
-    style_text = ", ".join(p.strip(" ,") for p in style_parts if p and p.strip(" ,"))
-    if len(style_text) > MAX_STYLE_CHARS:
-        style_text = style_text[:MAX_STYLE_CHARS].rsplit(",", 1)[0].strip()
+        voice_phrase,
+        *solo_tags,
+        *_first_items(music_text, 3),
+        *_first_items(groove_text, 1),
+        f"sung in {lang}",
+        *_first_items(mix_text, 1),
+    ])
 
     # Xây dựng Exclude Styles động, không mâu thuẫn với thể loại hoặc nhạc cụ solo.
     base_excludes = [
@@ -1416,7 +1463,7 @@ def run_music_director(
         },
         "limits": {
             "max_lyrics_chars": MAX_LYRICS_CHARS,
-            "max_style_chars": MAX_STYLE_CHARS,
+            "max_style_chars": MAX_SIMPLE_STYLE_CHARS,
         },
     }
 

@@ -278,17 +278,17 @@ class SoloInstrumentRulesTests(unittest.TestCase):
             (
                 "Trumpet",
                 "[Trumpet Solo - 8 Bars, Muted Soulful Jazz Phrasing]",
-                "Soulful Jazz Ballad, 76 BPM, brushed drums, upright bass, piano comping, featuring an expressive 8-bar muted trumpet solo with warm phrasing, female vocals, sung in Vietnamese",
+                "Soulful Jazz Ballad, 76 BPM, brushed drums, upright bass, piano comping, muted trumpet solo, female vocals, sung in Vietnamese",
             ),
             (
                 "Electric Guitar",
                 "[Electric Guitar Solo - 8 Bars, Expressive Blues Bends, Wide Vibrato]",
-                "Soulful Blues Rock, 78 BPM, tube amp crunch, organic live drums, featuring a soaring 8-bar electric guitar solo with expressive bends, gritty male vocals, sung in Vietnamese",
+                "Soulful Blues Rock, 78 BPM, tube amp crunch, organic live drums, electric guitar solo, gritty male vocals, sung in Vietnamese",
             ),
             (
                 "Saxophone",
                 "[Saxophone Solo - 8 Bars, Warm Emotional Melodic Phrasing]",
-                "Soul R&B, 82 BPM, Rhodes electric piano, deep pocket bass, featuring a velvety 8-bar saxophone solo spotlight, soulful vocals, sung in Vietnamese",
+                "Soul R&B, 82 BPM, Rhodes electric piano, deep pocket bass, saxophone solo, soulful vocals, sung in Vietnamese",
             ),
         ):
             with self.subTest(instrument=inst_raw):
@@ -338,7 +338,7 @@ class SoloInstrumentRulesTests(unittest.TestCase):
         pkg = json.loads(
             _make_valid_ai_json(
                 structured_lyrics=structured_wrong_inst,
-                style="Jazz Ballad, 74 BPM, featuring an 8-bar trumpet solo, male vocals, sung in Vietnamese",
+                style="Jazz Ballad, 74 BPM, trumpet solo, male vocals, sung in Vietnamese",
                 exclude_styles="horn solo, trumpet solo, edm",
                 solo_instruments=["Trumpet"],
             )
@@ -422,6 +422,70 @@ class ValidationLimitsAndAutoRepairTests(unittest.TestCase):
         self.assertGreater(len(norm["suno"]["style"]), MAX_STYLE_CHARS)
         self.assertTrue(any("5000" in e for e in errs))
         self.assertTrue(any("1000" in e for e in errs))
+
+    def test_long_prose_style_is_rejected_and_short_tags_pass(self):
+        """2026-11-30: Suno đọc Style dài/câu văn kém → beat lỗi. Style phải là thẻ ngắn."""
+        from backend.cover.music_director import MAX_SIMPLE_STYLE_CHARS, simple_style, simple_style_problems
+
+        prose = (
+            "A cinematic Vietnamese pop ballad at 74 BPM that opens with intimate felt piano and "
+            "breathy close-mic male vocals, gradually building through lush layered strings. "
+        ) * 4
+        probs = simple_style_problems(prose)
+        self.assertTrue(any("Suno đọc Style dài kém" in p for p in probs), probs)
+        self.assertTrue(any("câu văn" in p for p in probs), probs)
+
+        short = ("vietnamese pop ballad, 74 BPM, warm male vocals, trumpet solo, soft piano, "
+                 "acoustic guitar, gentle strings, emotional, sung in Vietnamese, clean warm mix")
+        self.assertEqual(simple_style_problems(short), [])
+
+        built = simple_style(["Pop Ballad", "pop ballad", "one two three four five six seven eight"] + [f"tag{i}" for i in range(30)])
+        self.assertLessEqual(len(built), MAX_SIMPLE_STYLE_CHARS)
+        self.assertEqual(simple_style_problems(built), [])
+        self.assertEqual(built.lower().count("pop ballad"), 1)
+
+    def test_local_fallback_style_is_short_and_keeps_solo(self):
+        from backend.cover.music_director import (
+            MAX_SIMPLE_STYLE_CHARS, build_local_director_package, simple_style_problems,
+        )
+
+        pkg = build_local_director_package(
+            original_lyrics=SAMPLE_VN_LYRICS,
+            requested_genre="Vietnamese Ballad",
+            description="Một bản ballad buồn, mưa đêm, nhớ người yêu cũ, cảm xúc dâng trào ở điệp khúc.",
+            vocal_gender="male",
+            selected_solo_instruments=["Trumpet"],
+        )
+        style = pkg["suno"]["style"]
+        self.assertLessEqual(len(style), MAX_SIMPLE_STYLE_CHARS)
+        self.assertEqual(simple_style_problems(style), [])
+        self.assertIn("trumpet solo", style.lower())
+        self.assertIn("male vocals", style.lower())
+
+    def test_repair_loop_shortens_prose_style(self):
+        """AI trả Style câu văn dài → tool bắt AI viết lại; lần sau ngắn thì nhận."""
+        lyrics = (
+            "[Verse 1 - Soft Vocal]\n"
+            "Đêm_nay_ngoài_phố_mưa_rơi_nhẹ_nhàng\n\n"
+            "[Chorus - Full Vocal]\n"
+            "Người_ơi_xin_giữ_lấy_những_phút_giây"
+        )
+        long_style = ("Vietnamese Ballad, 74 BPM, a deeply emotional arrangement that opens with intimate "
+                      "felt piano and slowly builds into a soaring cinematic chorus with lush strings")
+        good_style = "Vietnamese Ballad, 74 BPM, warm male vocals, soft piano, lush strings, emotional, sung in Vietnamese"
+        pkg_bad = json.loads(_make_valid_ai_json(structured_lyrics=lyrics, style=long_style))
+        ok, errs, _ = validate_director_package(
+            pkg_bad, original_lyrics=SAMPLE_VN_LYRICS, requested_genre="Vietnamese Ballad",
+            selected_solo_instruments=[],
+        )
+        self.assertFalse(ok)
+        self.assertTrue(any("câu văn" in e for e in errs), errs)
+        pkg_good = json.loads(_make_valid_ai_json(structured_lyrics=lyrics, style=good_style))
+        ok2, errs2, _ = validate_director_package(
+            pkg_good, original_lyrics=SAMPLE_VN_LYRICS, requested_genre="Vietnamese Ballad",
+            selected_solo_instruments=[],
+        )
+        self.assertFalse(any("suno.style" in e for e in errs2), errs2)
 
     def test_raw_lyrics_exceeding_5000_chars_fails_immediately_without_calling_openai(self):
         huge_raw = "\n".join(["Đêm nay ngoài phố mưa rơi nhẹ nhàng lòng anh nhớ em nhiều"] * 110)
@@ -550,7 +614,7 @@ class ValidationLimitsAndAutoRepairTests(unittest.TestCase):
                 "Người_ơi_xin_giữ_lấy_những_phút_giây\n"
                 "Dẫu_mai_xa_cách_vẫn_thương_trọn_đời"
             ),
-            style="Pop Ballad, 74 BPM, warm piano, featuring an 8-bar Trumpet solo, female vocals, sung in Vietnamese",
+            style="Pop Ballad, 74 BPM, warm piano, Trumpet solo, female vocals, sung in Vietnamese",
             exclude_styles="Exclude dance, EDM, and avoid any vocal effects that obscure Vietnamese pronunciation.",
             solo_instruments=["Trumpet"],
         )
@@ -737,9 +801,9 @@ class BatchQueueAndDriverIntegrationTests(unittest.TestCase):
                         "Tiếng_kèn_gọi_nhớ_thương_ngày_xưa"
                     ),
                     style=(
-                        "Vocal Jazz, 74 BPM, brushed snare, upright bass walking softly, smoky piano chords, "
-                        "featuring an expressive 8-bar muted Trumpet solo spotlight, warm male baritone vocals, "
-                        "sung in Vietnamese with clear pronunciation"
+                        "Vocal Jazz, 74 BPM, brushed snare, walking upright bass, smoky piano chords, "
+                        "muted Trumpet solo, warm male baritone vocals, "
+                        "sung in Vietnamese"
                     ),
                     exclude_styles="edm drop, heavy metal, autotune, muddy mix",
                     vocal_gender="male",
@@ -758,7 +822,7 @@ class BatchQueueAndDriverIntegrationTests(unittest.TestCase):
                     ),
                     style=(
                         "Vietnamese Bolero, 66 BPM, slow 4/4 bolero rhythm, nylon-string accompaniment, "
-                        "warm bass, nostalgic expressive female vocals with gentle vibrato, sung in Vietnamese"
+                        "warm bass, nostalgic female vocals, sung in Vietnamese"
                     ),
                     exclude_styles="edm festival drop, extended instrumental break, screaming",
                     vocal_gender="female",
@@ -974,7 +1038,7 @@ class BatchQueueAndDriverIntegrationTests(unittest.TestCase):
             "Người_ơi_xin_giữ_lấy_những_phút_giây"
         )
         director_style = (
-            "Blues Rock, 78 BPM, tube amp electric guitar, featuring an 8-bar electric guitar solo, "
+            "Blues Rock, 78 BPM, tube amp electric guitar, electric guitar solo, "
             "gritty male vocals, sung in Vietnamese"
         )
         director_excl = "edm drop, autotune, harsh clipping"

@@ -400,3 +400,12 @@
 - **Trước:** tải xong, trang Suno phát nhạc mãi.
 - **Sau:** lúc tải thì tắt tiếng, tải xong thì dừng hẳn. Trình duyệt vẫn giữ mở cho bài tiếp theo.
 - **Kiểm thử:** toàn bộ unittest của Cover Audio Tool đạt 229/229.
+
+## 2026-11-30 — Suno Style ngắn, thẻ đơn giản (AI Music Director)
+- **Yêu cầu:** "beat có 1 số đoạn bị đánh lỗi, kiểm tra style, style sử dụng câu từ đơn giản, không quá dài để Suno dễ phân tích".
+- **Nguyên nhân:** prompt AI Music Director bắt viết Style "high-information" ~650–920 ký tự dạng câu văn (log có Style 899 ký tự); Suno đọc Style dài/câu văn kém nên beat lệch, có đoạn lỗi. Style dự phòng (không AI) cũng ghép cả mô tả bài hát vào Style.
+- **File đã đổi:** `backend/cover/music_director.py`, `backend/cover/music_director_prompt.py`, `tests/test_music_director.py` (đồng bộ sang Cover Audio Tool; sao lưu ở `Trash/backup_simple_style_20261130/`).
+- **Trước:** Style tối đa 1000 ký tự, cho phép câu văn dài; giới hạn gửi cho AI là 1000.
+- **Sau:** Style = thẻ ngắn cách nhau dấu phẩy, ≤ 400 ký tự, ≤ 16 thẻ, mỗi thẻ ≤ 6 từ, không câu văn. Hàm mới `simple_style_problems` (bắt lỗi → AI tự viết lại, tối đa 3 lần) và `simple_style` (ghép thẻ, bỏ trùng, tách vế "and/with" thay vì cắt ngang). Prompt đổi sang `music-director-v3-simple-style` (cache cũ tự vô hiệu), có ví dụ mẫu. Style dự phòng dạng: "Vietnamese Ballad, 68-82 BPM, male vocals, Trumpet solo, warm piano, …". Mô tả bài hát chỉ ghi vào phần analysis.
+- **Kiểm thử:** test_music_director 30/30 OK (thêm 3 test: Style câu văn bị từ chối, Style dự phòng ngắn giữ solo, vòng tự sửa); toàn bộ tool chính 1209 test OK; Cover Audio Tool 232 test OK.
+- **Tồn đọng:** cần khởi động lại tool (khi không có job chạy) để áp dụng. Thẻ trong lời `[...]` không đổi.

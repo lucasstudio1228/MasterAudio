@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 
-PROMPT_VERSION = "music-director-v2"
+PROMPT_VERSION = "music-director-v3-simple-style"
 
 MUSIC_DIRECTOR_SYSTEM_PROMPT = """You are a world-class music producer, professional composer, music arranger, vocal director, and Suno AI prompt engineering expert with extensive knowledge of Vietnamese music and international music genres.
 
@@ -97,11 +97,15 @@ The input specifies `selected_solo_instruments` (may be empty or contain one or 
 
 ### E. Style Prompt Generation
 
-Generate a high-information English `style` prompt specifically crafted for Suno:
-- Communicate primary genre, complementary subgenre, BPM, key, time signature, rhythmic feel/groove, harmonic color, vocal gender/register/texture/delivery, singing language & clear pronunciation, emotional arc, primary instruments & playing techniques, arrangement dynamics, selected solo instrument (ONLY if requested), and production/mixing aesthetic.
-- Avoid generic filler, contradictions, universal templates, or real artist names.
+Generate a SHORT, SIMPLE English `style` for Suno. Suno is NOT good at reading long or complex style text — long sentences make the beat glitch. So:
+- Write ONLY a comma-separated list of short tags. NO sentences, NO explanations, NO periods/semicolons/colons.
+- Each tag is 1–4 simple, common music words (max 6). Use plain words Suno knows: `pop ballad`, `74 BPM`, `male vocals`, `soft piano`, `acoustic guitar`, `gentle strings`, `emotional`, `warm mix`.
+- 8–14 tags in this order: genre, BPM, vocal (gender + 1 simple trait), selected solo instrument as `<instrument> solo` (ONLY if requested), 3–5 main instruments, mood, `sung in <language>`, one simple mix tag.
+- Do NOT describe song structure, emotional arcs, chord names, keys, playing techniques, or section-by-section plans in `style` (structure belongs in the `[...]` tags of `suno.lyrics`).
+- Avoid contradictions and real artist names.
 - Never generate instrumental-only / no-vocal instructions because this is a vocal Cover song.
-- **HARD LIMIT: `style` MUST NOT exceed 1,000 characters** (including all spaces and punctuation). Target ~650–920 characters when rich detail is helpful.
+- **HARD LIMIT: `style` MUST NOT exceed 400 characters** (aim for 200–350).
+- Example: `vietnamese pop ballad, 74 BPM, warm male vocals, trumpet solo, soft piano, acoustic guitar, gentle strings, emotional, sung in Vietnamese, clean warm mix`
 
 ### F. Exclude Styles Generation
 
@@ -128,7 +132,7 @@ Explicit user settings always override automatic recommendations.
 ### H. Mandatory Character Limits
 
 - Complete `suno.lyrics` (including all `[...]` tags, `_`, punctuation, line breaks) MUST NOT exceed **5,000 characters**.
-- Complete `suno.style` MUST NOT exceed **1,000 characters**.
+- Complete `suno.style` MUST NOT exceed **400 characters** — short simple tags only (max 16 tags, each max 6 words).
 - If structured lyrics approach/exceed 5,000 characters, tighten or trim `[...]` performance tags first — NEVER delete original sung lyrics. If raw original lyrics alone exceed 5,000 characters, return `"status": "error"` with a clear message in `validation.warnings` instead of silently truncating.
 
 ### I. Structured JSON Output Only
@@ -208,7 +212,8 @@ def build_director_user_prompt(payload: dict) -> str:
         "and highlight it in `suno.style` while NEVER blocking it in `suno.exclude_styles`; if empty (`[]`), "
         "include ZERO solo tags in `suno.lyrics` and ZERO solo requests in `suno.style`.\n"
         "6. Format `suno.exclude_styles` as comma-separated negative tags ONLY (no 'Exclude ...' or 'Avoid ...' sentences).\n"
-        "7. Keep `len(suno.lyrics) <= 5000` and `len(suno.style) <= 1000`.\n\n"
+        "7. Keep `len(suno.lyrics) <= 5000`. `suno.style` = SHORT comma-separated simple tags only "
+        "(<= 400 chars, max 16 tags, each tag max 6 words, no sentences) — Suno reads long styles badly.\n\n"
         "INPUT_DATA_JSON:\n"
         + json.dumps(payload, ensure_ascii=False, indent=2)
     )
@@ -231,7 +236,7 @@ def build_repair_user_prompt(
         "- Preserve 100% of `original_lyrics` words in exact order.\n"
         "- Keep `[...]` tags in English with normal spaces on their own standalone lines.\n"
         "- Replace every space in sung lyric lines outside `[...]` with `_`.\n"
-        "- Respect `selected_solo_instruments` and character limits (`lyrics <= 5000`, `style <= 1000`).\n"
+        "- Respect `selected_solo_instruments` and character limits (`lyrics <= 5000`; `style` = short simple tags, <= 400 chars, each tag <= 6 words, no sentences).\n"
         "- Return ONLY a single valid JSON object matching the exact schema.\n\n"
         "ORIGINAL_INPUT_JSON:\n"
         + json.dumps(original_payload, ensure_ascii=False, indent=2)
