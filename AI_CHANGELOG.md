@@ -343,3 +343,13 @@
 - **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
 - **Kiểm thử:** Ran 128 tests in 8.528s
 - **Tồn đọng:** không.
+
+
+## 2026-11-30 09:50 +07:00 — Tự đồng bộ từ tool chính «Cover nhạc»
+
+- **Yêu cầu:** tự cập nhật tool tách ngoài sau mỗi lần sửa code tool chính.
+- **Nguyên nhân:** tool chính đổi 4 file nguồn.
+- **File đã đổi:** `backend/routers/sources.py`, `backend/song_list.py`, `frontend/src/components/cover/SourcePanel.tsx`, `tests/test_song_list_markers.py`. Bản cũ: `Trash/auto_sync_20261130_094947`.
+- **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
+- **Kiểm thử:** Ran 125 tests in 8.034s
+- **Tồn đọng:** không.

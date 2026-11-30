@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AiSongsCreate, MixSetCreate, Project, ProjectCreate, ProjectKind } from '../../types';
 import MusicLineSelect from '../shared/MusicLineSelect';
 import { previewSongList } from '../../api/projects';
@@ -125,6 +125,10 @@ export default function ProjectFormModal({
   const [songFile, setSongFile] = useState<File | null>(null);
   const [songLineCount, setSongLineCount] = useState<number | null>(null);
   const [songFileError, setSongFileError] = useState('');
+  // Nhập danh sách: 'file' = chọn file Word/Excel/txt · 'paste' = dán chữ trực tiếp.
+  const [listInput, setListInput] = useState<'file' | 'paste'>('paste');
+  const [pasteText, setPasteText] = useState('');
+  const previewSeq = useRef(0);   // chỉ nhận kết quả đọc thử của lần chọn/dán MỚI NHẤT
   // «🎛️ Tuỳ chỉnh từng bài»: các dòng bài đọc từ file + cài đặt riêng từng bài.
   const [songLines, setSongLines] = useState<string[]>([]);
   const [songOptions, setSongOptions] = useState<SongOptionMap>({});
@@ -138,6 +142,18 @@ export default function ProjectFormModal({
     initial?.creative_instrument ?? true
   );
   const [confirmed, setConfirmed] = useState(false);
+  // Dán chữ: đợi người dùng ngừng gõ 0,6 giây rồi mới gửi đọc thử (hook phải đứng trước return).
+  useEffect(() => {
+    if (!open || listInput !== 'paste') return;
+    const timer = window.setTimeout(() => {
+      void chooseSongFile(pasteText.trim()
+        ? new File([pasteText], 'danh_sach_dan.txt', { type: 'text/plain' })
+        : null);
+    }, 600);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pasteText, listInput, open]);
+
   if (!open) return null;
 
   const isEdit = Boolean(initial);
@@ -200,7 +216,14 @@ export default function ProjectFormModal({
       (singles || name.trim()) && musicStyle.trim() && songFile && !songFileError && (confirmed || !runAuto)
     );
 
+  function switchListInput(mode: 'file' | 'paste') {
+    if (mode === listInput) return;
+    setListInput(mode);
+    void chooseSongFile(null);
+  }
+
   async function chooseSongFile(file: File | null) {
+    const seq = ++previewSeq.current;
     setSongFile(file);
     setSongLineCount(null);
     setSongFileError('');
@@ -214,6 +237,7 @@ export default function ProjectFormModal({
     // Máy chủ đọc thử mọi loại file (Word/Excel/txt) → hiện bảng tuỳ chỉnh từng bài.
     try {
       const { lines, invalid } = await previewSongList(file);
+      if (seq !== previewSeq.current) return;
       if (!lines.length) setSongFileError('File chưa có bài hát.');
       else if (invalid.length) setSongFileError(`Dòng sai định dạng: “${invalid[0]}”`);
       else if (lines.length > 50) setSongFileError(`Tối đa 50 bài (file có ${lines.length} dòng).`);
@@ -225,6 +249,7 @@ export default function ProjectFormModal({
           Object.entries(prev).filter(([line]) => lines.includes(line))));
       }
     } catch (err) {
+      if (seq !== previewSeq.current) return;
       const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
       setSongFileError(typeof detail === 'string' ? detail : 'Không đọc được file danh sách.');
     }
@@ -473,36 +498,59 @@ export default function ProjectFormModal({
               </div>
             ) : (
             <div>
-              <label className={labelCls}>Danh sách bài hát (Word, Excel hoặc .txt) *</label>
-              <label
-                onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-                onDragLeave={() => setDragOver(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOver(false);
-                  void chooseSongFile(e.dataTransfer.files?.[0] ?? null);
-                }}
-                className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-3 py-4 text-center text-xs ${
-                  dragOver ? 'border-accent bg-accent/10 text-white' : 'border-white/15 bg-background text-gray-400'
-                }`}
-              >
-                <span className="text-2xl">📄</span>
-                {songFile
-                  ? <span className="mt-1 text-sm text-white">{songFile.name}</span>
-                  : <span className="mt-1">Kéo thả file danh sách vào đây, hoặc bấm để chọn file</span>}
-                <span className="mt-0.5 text-gray-500">.docx · .doc · .xlsx · .xls · .txt · .csv</span>
-                <input
-                  type="file"
-                  accept={LIST_ACCEPT}
-                  className="hidden"
-                  onChange={(e) => void chooseSongFile(e.target.files?.[0] ?? null)}
+              <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-medium text-gray-400">Danh sách bài hát *</label>
+                <div className="flex rounded-lg border border-white/10 bg-background p-0.5">
+                  {([['paste', '✍️ Dán chữ'], ['file', '📄 Chọn file']] as const).map(([m, label]) => (
+                    <button key={m} type="button" onClick={() => switchListInput(m)}
+                      className={`rounded-md px-3 py-1 text-xs font-medium ${listInput === m ? 'bg-accent text-white' : 'text-gray-400 hover:bg-white/10 hover:text-white'}`}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {listInput === 'paste' ? (
+                <textarea
+                  className={`${inputCls} h-36 font-mono text-xs`}
+                  value={pasteText}
+                  onChange={(e) => setPasteText(e.target.value)}
+                  placeholder={'Dán danh sách vào đây, mỗi dòng 1 bài:\nNơi này có anh - Sơn Tùng M-TP\n1. Hẹn yêu - Minh Vương M4U\n- Có chàng trai viết lên cây - Phan Mạnh Quỳnh'}
                 />
-              </label>
+              ) : (
+                <label
+                  onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                  onDragLeave={() => setDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOver(false);
+                    void chooseSongFile(e.dataTransfer.files?.[0] ?? null);
+                  }}
+                  className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-3 py-4 text-center text-xs ${
+                    dragOver ? 'border-accent bg-accent/10 text-white' : 'border-white/15 bg-background text-gray-400'
+                  }`}
+                >
+                  <span className="text-2xl">📄</span>
+                  {songFile
+                    ? <span className="mt-1 text-sm text-white">{songFile.name}</span>
+                    : <span className="mt-1">Kéo thả file danh sách vào đây, hoặc bấm để chọn file</span>}
+                  <span className="mt-0.5 text-gray-500">.docx · .doc · .xlsx · .xls · .txt · .csv</span>
+                  <input
+                    type="file"
+                    accept={LIST_ACCEPT}
+                    className="hidden"
+                    onChange={(e) => void chooseSongFile(e.target.files?.[0] ?? null)}
+                  />
+                </label>
+              )}
               <p className="mt-1 text-xs text-gray-500">
-                Word / .txt: mỗi dòng 1 bài <b>Tên bài - Ca sĩ</b>. Excel: mỗi hàng 1 bài — cột
-                Tên bài và cột Ca sĩ (hoặc 1 cột ghi sẵn «Tên bài - Ca sĩ»); hàng tiêu đề và
-                cột STT tự bỏ qua. Tối đa 50 bài.
-                {songLineCount != null ? ` Đã đọc ${songLineCount} bài.` : ''}
+                {listInput === 'paste'
+                  ? <>Mỗi dòng 1 bài <b>Tên bài - Ca sĩ</b>. Viết kiểu «1. …», «- …» hay không có gì
+                      đều được — tool tự bỏ số thứ tự / gạch đầu dòng. Dòng trống và bài trùng tự bỏ qua.</>
+                  : <>Word / .txt: mỗi dòng 1 bài <b>Tên bài - Ca sĩ</b>. Excel: mỗi hàng 1 bài — cột
+                      Tên bài và cột Ca sĩ (hoặc 1 cột ghi sẵn «Tên bài - Ca sĩ»); hàng tiêu đề và
+                      cột STT tự bỏ qua.</>}
+                {' '}Tối đa 50 bài.
+                {songLineCount != null ? <b className="text-green-300"> ✓ Đã đọc {songLineCount} bài.</b> : ''}
               </p>
               {songFileError && <p className="mt-1 text-xs text-red-300">{songFileError}</p>}
             </div>

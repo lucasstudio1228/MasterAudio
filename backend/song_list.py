@@ -213,6 +213,25 @@ def rows_to_lines(rows: list[list[str]]) -> list[str]:
     return out
 
 
+# Đầu dòng kiểu danh sách: «- », «• », «* », «+ », «– », «1. », «1.», «1) », «(1) », «#1 »…
+_BULLET = re.compile(r"^\s*(?:[-–—*•·+▪►>]+|\(?#?\d{1,3}\s*[.):](?!\d)|\(\d{1,3}\))\s*")
+# «1 - Tên bài - Ca sĩ» / «1 – Tên bài – Ca sĩ»: số thứ tự nối bằng gạch ngang.
+_NUM_DASH = re.compile(r"^\s*\d{1,3}\s*[-–—]\s+")
+_SEP = re.compile(r"\S\s+[-–—]\s+\S")
+
+
+def strip_list_marker(line: str) -> str:
+    """Bỏ gạch đầu dòng / số thứ tự ở đầu 1 dòng bài hát, gom khoảng trắng.
+    «- Nơi này có anh - Sơn Tùng» / «1. Nơi này có anh - Sơn Tùng» / «1 - Nơi này
+    có anh - Sơn Tùng» → «Nơi này có anh - Sơn Tùng». Bài tên là số như
+    «3107 - W/n» được giữ nguyên (chỉ bỏ «số -» khi phía sau vẫn còn «Tên - Ca sĩ»)."""
+    value = _BULLET.sub("", line or "", count=1)
+    rest = _NUM_DASH.sub("", value, count=1)
+    if rest != value and _SEP.search(rest):
+        value = rest
+    return " ".join(value.split())
+
+
 def read_song_lines(filename: str, payload: bytes) -> list[str]:
     """Đọc file danh sách → các dòng bài hát (đã bỏ gạch đầu dòng / số thứ tự)."""
     if len(payload) > MAX_BYTES:
@@ -234,8 +253,7 @@ def read_song_lines(filename: str, payload: bytes) -> list[str]:
         raise ValueError(_ACCEPT_TEXT)
     lines = []
     for value in raw:
-        value = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", value or "").strip()
-        value = " ".join(value.split())
+        value = strip_list_marker(value)
         if value:
             lines.append(value)
     if not lines:

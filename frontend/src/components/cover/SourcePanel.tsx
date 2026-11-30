@@ -486,9 +486,13 @@ export default function SourcePanel({ projectId, onGoToLyrics, requireLyrics = f
           <NctLoginPanel worker={worker} />
           <label className="mt-4 block text-sm text-gray-300">
             Mỗi dòng 1 bài: <b>Tên bài – Ca sĩ</b> (hoặc dán link NhacCuaTui)
+            <span className="block text-xs text-gray-500">
+              Dán thẳng danh sách có sẵn cũng được: «1. Tên bài - Ca sĩ», «- Tên bài - Ca sĩ»… — tool tự
+              bỏ số thứ tự / gạch đầu dòng, dòng trống và bài trùng.
+            </span>
           </label>
           <textarea className={`${input} mt-1 h-36`} value={text} onChange={(e) => setText(e.target.value)}
-            placeholder={'Nơi này có anh – Sơn Tùng M-TP\nHẹn yêu – Minh Vương M4U\nhttps://www.nhaccuatui.com/song/...'} />
+            placeholder={'Nơi này có anh – Sơn Tùng M-TP\n1. Hẹn yêu – Minh Vương M4U\n- Có chàng trai viết lên cây – Phan Mạnh Quỳnh\nhttps://www.nhaccuatui.com/song/...'} />
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button className={btnPrimary} disabled={add.isPending || !text.trim()}
               onClick={() => {

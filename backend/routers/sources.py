@@ -135,11 +135,14 @@ def clean_lyrics(text: str) -> str:
     return "\n".join(out)
 
 
+from backend.song_list import strip_list_marker  # noqa: E402
+
+
 def parse_lines(text: str) -> list[str]:
     """Ô nhập nhiều dòng → mỗi dòng 1 bài (bỏ dòng trống, đánh số, trùng)."""
     out, seen = [], set()
     for raw in (text or "").splitlines():
-        line = re.sub(r"^\s*(\d+[.)]|[-*•])\s+", "", raw).strip()
+        line = strip_list_marker(raw)
         if not line:
             continue
         key = line if nct.is_song_url(line) else nct.fold(line)
