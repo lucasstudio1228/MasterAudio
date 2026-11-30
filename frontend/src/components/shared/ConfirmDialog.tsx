@@ -22,7 +22,7 @@ export default function ConfirmDialog({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
       <div className="w-full max-w-md rounded-xl bg-surface p-6 shadow-xl">
         <h3 className="mb-2 text-lg font-semibold text-white">{title}</h3>
-        <p className="mb-6 text-sm text-gray-300">{message}</p>
+        <p className="mb-6 whitespace-pre-line text-sm text-gray-300">{message}</p>
         <div className="flex justify-end gap-3">
           <button
             onClick={onCancel}

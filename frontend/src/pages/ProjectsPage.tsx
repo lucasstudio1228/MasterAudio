@@ -15,15 +15,28 @@ import {
   useCreateMixSet,
   useCreateProject,
   useDeleteProject,
+  useOrganizeFolders,
   useProjects,
   useProjectsProgress,
   useTrash,
 } from '../api/projects';
 import { formatBytes, useProjectDiskUsage } from '../api/storage';
 import type { Project } from '../types';
+import {
+  STATUS_FILTERS,
+  groupByBatch,
+  groupByDate,
+  matchesSearch,
+  sectionSummary,
+  statusOf,
+  type StatusFilter,
+  type ViewMode,
+} from '../components/projects/projectGroups';
 
 // Lô chạy rất lâu (hàng giờ) → nhớ key qua reload để vẫn theo dõi được tiến độ.
 const BATCH_KEY_STORAGE = 'activeBatchKey';
+// Cách xem danh sách (theo ngày / theo lô) — nhớ qua lần mở sau.
+const VIEW_MODE_STORAGE = 'projectsViewMode';
 
 type Group = 'mixset' | 'single' | 'all';
 const kindOf = (p: Project) => (p.kind === 'single' ? 'single' : 'mixset');
@@ -58,7 +71,48 @@ export default function ProjectsPage() {
   const [group, setGroup] = useState<Group>('all');
   const countOf = (g: Group) =>
     (projects ?? []).filter((p) => g === 'all' || kindOf(p) === g).length;
-  const shown = (projects ?? []).filter((p) => group === 'all' || kindOf(p) === group);
+  // Tìm kiếm + lọc tình trạng + cách gom nhóm (theo ngày / theo lô).
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [viewMode, setViewMode] = useState<ViewMode>(() =>
+    localStorage.getItem(VIEW_MODE_STORAGE) === 'batch' ? 'batch' : 'date'
+  );
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const organize = useOrganizeFolders();
+  const [confirmOrganize, setConfirmOrganize] = useState(false);
+  const shown = (projects ?? []).filter((p) =>
+    (group === 'all' || kindOf(p) === group)
+    && matchesSearch(p, search)
+    && (statusFilter === 'all' || statusOf(progressOf(p.id)) === statusFilter));
+  const statusCount = (f: StatusFilter) =>
+    (projects ?? []).filter((p) => (group === 'all' || kindOf(p) === group)
+      && matchesSearch(p, search)
+      && (f === 'all' || statusOf(progressOf(p.id)) === f)).length;
+  const sections = viewMode === 'batch' ? groupByBatch(shown) : groupByDate(shown);
+
+  function changeViewMode(mode: ViewMode) {
+    localStorage.setItem(VIEW_MODE_STORAGE, mode);
+    setViewMode(mode);
+    setCollapsed(new Set());
+  }
+
+  function toggleSection(key: string) {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  function selectSection(list: Project[]) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      const all = list.every((p) => next.has(p.id));
+      list.forEach((p) => (all ? next.delete(p.id) : next.add(p.id)));
+      return next;
+    });
+  }
 
   // Server đang chạy lô khác lô đang hiện (vd request tạo lô timeout nên chưa lưu
   // key) → tự chuyển thanh tiến độ sang lô đang chạy thật.
@@ -169,10 +223,42 @@ export default function ProjectsPage() {
       {batchKey && (
         <BatchProgressBar batchKey={batchKey} onDismiss={dismissBatch} />
       )}
-      {usage && (
-        <p className="mb-3 text-sm text-gray-400">
-          💾 Dữ liệu project trên ổ đĩa: <b className="text-gray-200">{formatBytes(usage.total_bytes)}</b>
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-gray-400">
+        {usage && (
+          <span>
+            💾 Dữ liệu project trên ổ đĩa: <b className="text-gray-200">{formatBytes(usage.total_bytes)}</b>
+          </span>
+        )}
+        {projects && projects.length > 0 && (
+          <button
+            onClick={() => { organize.reset(); setConfirmOrganize(true); }}
+            disabled={organize.isPending}
+            className="rounded-lg bg-surface-2 px-3 py-1 text-xs text-gray-200 hover:bg-surface-2/70 disabled:opacity-50"
+            title="Xếp thư mục trên máy thành media/<Mix Set|Track lẻ>/<năm-tháng>/<ngày tên bài>"
+          >
+            {organize.isPending ? '📁 Đang sắp xếp thư mục…' : '📁 Sắp xếp thư mục theo tháng'}
+          </button>
+        )}
+      </div>
+      {organize.error && (
+        <p role="alert" className="mb-3 text-sm text-red-300">
+          {(organize.error as any)?.response?.data?.detail ?? (organize.error as Error).message}
         </p>
+      )}
+      {organize.data && (
+        <div role="status" className="mb-3 rounded-lg bg-surface-2/60 p-3 text-sm">
+          <p className="text-emerald-300">
+            📁 Đã xếp {organize.data.moved.length} thư mục vào đúng tháng
+            {organize.data.already > 0 && <> · {organize.data.already} thư mục đã đúng chỗ từ trước</>}
+            {organize.data.no_files > 0 && <> · {organize.data.no_files} project chưa có file</>}.
+          </p>
+          {organize.data.skipped.map((s) => (
+            <p key={s.id} className="text-amber-300">Chưa xếp được «{s.name}»: {s.reason}</p>
+          ))}
+          {organize.data.skipped.length > 0 && (
+            <p className="text-gray-400">Đóng các cửa sổ đang mở file của project đó rồi bấm lại là xếp nốt.</p>
+          )}
+        </div>
       )}
       {usageError && (
         <p className="mb-3 text-sm text-amber-300">
@@ -269,25 +355,95 @@ export default function ProjectsPage() {
             </button>
           ))}
         </div>
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="🔍 Tìm tên bài, ca sĩ, thể loại…"
+            className="w-full rounded-lg border border-white/10 bg-background px-3 py-1.5 text-sm text-white placeholder:text-gray-500 focus:border-accent focus:outline-none sm:w-64"
+          />
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+            className="rounded-lg border border-white/10 bg-background px-3 py-1.5 text-sm text-gray-200 focus:border-accent focus:outline-none"
+            title="Lọc theo tình trạng"
+          >
+            {STATUS_FILTERS.map(([f, label]) => (
+              <option key={f} value={f}>{label} ({statusCount(f)})</option>
+            ))}
+          </select>
+          <div className="ml-auto flex rounded-lg border border-white/10 bg-background p-0.5">
+            {([['date', '📅 Theo ngày'], ['batch', '📦 Theo lô']] as const).map(([m, label]) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => changeViewMode(m)}
+                className={`rounded-md px-3 py-1 text-xs font-medium ${
+                  viewMode === m ? 'bg-accent text-white' : 'text-gray-400 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
         {shown.length === 0 && (
           <p className="mt-10 text-center text-sm text-gray-400">
-            Chưa có project nào trong nhóm này.
+            {search.trim() || statusFilter !== 'all'
+              ? 'Không có project nào khớp tìm kiếm / bộ lọc.'
+              : 'Chưa có project nào trong nhóm này.'}
           </p>
         )}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {shown.map((p) => (
-            <ProjectCard
-              key={p.id}
-              project={p}
-              onDelete={setToDelete}
-              sizeBytes={usageError ? null : usage ? sizeOf(p.id) ?? 0 : undefined}
-              selectable={selectMode}
-              selected={selected.has(p.id)}
-              onToggle={toggle}
-              progress={progressOf(p.id)}
-              progressUnavailable={Boolean(progressError)}
-            />
-          ))}
+        <div className="space-y-5">
+          {sections.map((section) => {
+            const isClosed = collapsed.has(section.key);
+            const allPicked = section.projects.every((p) => selected.has(p.id));
+            return (
+              <section key={section.key}>
+                <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-white/10 pb-1.5">
+                  <button
+                    type="button"
+                    onClick={() => toggleSection(section.key)}
+                    className="flex items-center gap-2 text-left text-sm font-semibold text-gray-100 hover:text-white"
+                    title={isClosed ? 'Mở nhóm' : 'Thu gọn nhóm'}
+                  >
+                    <span className="w-3 text-gray-500">{isClosed ? '▸' : '▾'}</span>
+                    {section.title}
+                  </button>
+                  <span className="text-xs text-gray-400">
+                    {sectionSummary(section.projects, progressOf)}
+                  </span>
+                  {selectMode && (
+                    <button
+                      type="button"
+                      onClick={() => selectSection(section.projects)}
+                      className="ml-auto rounded px-2 py-0.5 text-xs text-gray-300 hover:bg-surface-2"
+                    >
+                      {allPicked ? 'Bỏ chọn nhóm này' : 'Chọn cả nhóm này'}
+                    </button>
+                  )}
+                </div>
+                {!isClosed && (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {section.projects.map((p) => (
+                      <ProjectCard
+                        key={p.id}
+                        project={p}
+                        onDelete={setToDelete}
+                        sizeBytes={usageError ? null : usage ? sizeOf(p.id) ?? 0 : undefined}
+                        selectable={selectMode}
+                        selected={selected.has(p.id)}
+                        onToggle={toggle}
+                        progress={progressOf(p.id)}
+                        progressUnavailable={Boolean(progressError)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            );
+          })}
         </div>
         </>
       )}
@@ -401,6 +557,18 @@ export default function ProjectsPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmOrganize}
+        title="📁 Sắp xếp thư mục theo tháng"
+        message={'Tool sẽ dời thư mục của các project về dạng:\nmedia/Track lẻ/2026-11/2026-11-30 Tên bài - Ca sĩ (#92)\n(Mix Set tương tự trong media/Mix Set/).\n\nTool tự sửa lại đường dẫn bên trong nên project vẫn mở và chạy bình thường. Chỉ làm được khi KHÔNG có tác vụ nào đang chạy. Hãy đóng các cửa sổ Explorer / trình phát nhạc đang mở thư mục project trước khi bấm.'}
+        confirmLabel="📁 Sắp xếp ngay"
+        onConfirm={() => {
+          setConfirmOrganize(false);
+          organize.mutate();
+        }}
+        onCancel={() => setConfirmOrganize(false)}
+      />
 
       <StorageCleanupModal open={showCleanup} onClose={() => setShowCleanup(false)} />
       <TrashModal open={showTrash} onClose={() => setShowTrash(false)} />

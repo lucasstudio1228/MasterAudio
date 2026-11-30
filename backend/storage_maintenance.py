@@ -114,16 +114,15 @@ def _id_of(root: Path, name: str, roots: CleanupRoots) -> int | None:
 
 
 def _scan_orphans(live: set[int], roots: CleanupRoots) -> list[Item]:
-    from backend.video.config import MEDIA_GROUPS
+    from backend.video.config import media_containers
     items = []
     for root in roots.owned_roots():
         if not root.is_dir():
             continue
         entries = list(root.iterdir())
-        if root == roots.media:     # cả media/Mix Set/* và media/Track lẻ/*
-            for group in MEDIA_GROUPS:
-                if (root / group).is_dir():
-                    entries.extend((root / group).iterdir())
+        if root == roots.media:     # cả media/<nhóm>/* và media/<nhóm>/<tháng>/*
+            for container in media_containers(root)[1:]:
+                entries.extend(container.iterdir())
         for entry in sorted(entries):
             if not entry.is_dir() or entry.name == TRASH:
                 continue

@@ -689,6 +689,21 @@ def delete_project(project_id: int, permanent: bool = False,
         raise HTTPException(500, str(exc)) from exc
 
 
+@router.post("/organize-folders")
+def organize_folders(session: Session = Depends(get_session)):
+    """Xếp thư mục media mọi project về media/<nhóm>/<YYYY-MM>/<YYYY-MM-DD tên (#id)>.
+    Chỉ chạy khi KHÔNG có tác vụ / lô nào đang chạy (dời thư mục giữa chừng làm
+    job mất file). Project có file đang mở → bỏ qua, báo lại."""
+    from backend import batch_service
+    from backend.project_rename import organize_media
+    from backend.routers.tasks import active_tasks
+    busy = active_tasks(session).get("tasks") or []
+    if busy or batch_service._active_batch_key():
+        raise HTTPException(409, "Đang có tác vụ hoặc lô chạy — đợi chạy xong (hoặc dừng hẳn) "
+                                 "rồi bấm sắp xếp lại.")
+    return organize_media(session)
+
+
 @router.post("/bulk-delete")
 def bulk_delete_projects(body: ProjectBulkDelete):
     """Chuyển nhiều project vào Thùng rác (giữ 7 ngày) — LẦN LƯỢT từng cái, mỗi

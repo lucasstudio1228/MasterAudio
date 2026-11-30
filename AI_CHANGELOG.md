@@ -353,3 +353,13 @@
 - **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
 - **Kiểm thử:** Ran 125 tests in 8.034s
 - **Tồn đọng:** không.
+
+
+## 2026-11-30 10:06 +07:00 — Tự đồng bộ từ tool chính «Cover nhạc»
+
+- **Yêu cầu:** tự cập nhật tool tách ngoài sau mỗi lần sửa code tool chính.
+- **Nguyên nhân:** tool chính đổi 11 file nguồn.
+- **File đã đổi:** `backend/project_cleanup.py`, `backend/project_rename.py`, `backend/routers/projects.py`, `backend/storage_maintenance.py`, `backend/video/config.py`, `frontend/src/api/projects.ts`, `frontend/src/components/projects/projectGroups.ts`, `frontend/src/components/shared/ConfirmDialog.tsx`, `frontend/src/pages/ProjectsPage.tsx`, `tests/test_cover_singles_batch.py`, `tests/test_media_month_folders.py`. Bản cũ: `Trash/auto_sync_20261130_100559`.
+- **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
+- **Kiểm thử:** Ran 128 tests in 8.801s
+- **Tồn đọng:** không.

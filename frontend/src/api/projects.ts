@@ -312,6 +312,24 @@ export function useBulkDeleteProjects() {
   });
 }
 
+// ---------- Sắp xếp thư mục media theo tháng (2026-11-30) ----------
+export interface OrganizeFoldersResult {
+  moved: { id: number; name: string; folder: string }[];
+  already: number;
+  no_files: number;
+  skipped: { id: number; name: string; reason: string }[];
+}
+
+export function useOrganizeFolders() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      newApi<OrganizeFoldersResult>(() =>
+        api.post('/api/projects/organize-folders', null, { timeout: 900_000 })),
+    onSettled: () => invalidateProjectLists(qc),
+  });
+}
+
 // ---------- Đổi tên project ----------
 /** none = chỉ đổi tên · text = vẽ lại chữ thumbnail/intro + ghép lại video ·
  *  regen = tạo lại ảnh bìa (Gemini) + clip 00 (Flow) rồi như text. */

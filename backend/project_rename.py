@@ -144,9 +144,45 @@ def _relocate(session: Session, project: Project, old_dir: Path, new_dir: Path,
             if moved:
                 os.rename(new_dir, old_dir)
             raise
+        if moved:
+            _replace_paths_in_json(new_dir, old_dir, new_dir)
     finally:
         guard.__exit__(None, None, None)
     return moved, rows
+
+
+def _replace_paths_in_json(folder: Path, old_dir: Path, new_dir: Path) -> int:
+    """Sửa đường dẫn cũ → mới trong các file .json ngay trong thư mục project
+    (vd cover_qc.json lưu đường dẫn file gốc để dùng lại số đo). Lỗi thì bỏ qua:
+    đường dẫn cũ chỉ khiến máy đo lại, không hỏng gì."""
+    import json
+    old_s, new_s = str(old_dir), str(new_dir)
+
+    def fix(v):
+        if isinstance(v, str):
+            if v == old_s or v.startswith(old_s + os.sep) or v.startswith(old_s + "/"):
+                return new_s + v[len(old_s):]
+            return v
+        if isinstance(v, list):
+            return [fix(x) for x in v]
+        if isinstance(v, dict):
+            return {k: fix(x) for k, x in v.items()}
+        return v
+
+    changed = 0
+    for f in folder.glob("*.json"):
+        try:
+            text = f.read_text(encoding="utf-8")
+            if old_s not in text and json.dumps(old_s)[1:-1] not in text:
+                continue
+            data = fix(json.loads(text))
+            tmp = f.with_suffix(f.suffix + ".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+            os.replace(tmp, f)
+            changed += 1
+        except Exception:
+            continue
+    return changed
 
 
 def change_kind(session: Session, project: Project, kind: str,
@@ -160,8 +196,8 @@ def change_kind(session: Session, project: Project, kind: str,
     root = Path(media_root or vconfig.MEDIA_ROOT)
     old_dir = vconfig.project_dir(project.id, project.name, root=root,
                                   kind=getattr(project, "kind", None))
-    new_dir = root / vconfig.media_group(kind) / vconfig.project_folder_name(
-        project.name, project.id)
+    new_dir = vconfig.organized_dir(root, kind, project.name, project.id,
+                                    project.created_at)
     if kind == (getattr(project, "kind", None) or "mixset") and \
             os.path.normcase(str(old_dir)) == os.path.normcase(str(new_dir)):
         return {"kind": kind, "changed": False, "moved": False, "db_rows": 0}
@@ -186,7 +222,7 @@ def rename_project(session: Session, project: Project, new_name: str,
     root = Path(media_root or vconfig.MEDIA_ROOT)
     old_dir = vconfig.project_dir(project.id, old_name, root=root,
                                   kind=getattr(project, "kind", None))
-    new_dir = old_dir.parent / vconfig.project_folder_name(new_name, project.id)
+    new_dir = old_dir.parent / vconfig.renamed_folder_name(old_dir.name, new_name, project.id)
     moved, rows = _relocate(session, project, old_dir, new_dir,
                             lambda: setattr(project, "name", new_name), "đổi tên")
     manifest = False
@@ -198,3 +234,40 @@ def rename_project(session: Session, project: Project, new_name: str,
     return {"old_name": old_name, "name": new_name, "changed": True,
             "moved": moved, "db_rows": rows, "manifest": manifest,
             "folder": new_dir.name}
+
+
+def organize_media(session: Session, media_root: Path | None = None) -> dict:
+    """Xếp thư mục media của MỌI project về chỗ chuẩn
+    media/<nhóm>/<YYYY-MM>/<YYYY-MM-DD tên (#id)> (2026-11-30).
+
+    Mỗi project: dời thư mục + thay đường dẫn trong DB trong 1 lần, chỉ khi
+    project rảnh (cùng cơ chế đổi tên). Project đang chạy / file đang mở → bỏ
+    qua, báo lại; bấm lại sau là xếp nốt. Project ở Thùng rác không đụng tới."""
+    from sqlmodel import select
+    from backend.project_cleanup import ProjectBusyError
+    from backend.video import config as vconfig
+
+    root = Path(media_root or vconfig.MEDIA_ROOT)
+    moved, already, missing, skipped = [], 0, 0, []
+    projects = session.exec(select(Project).where(Project.deleted_at.is_(None))
+                            .order_by(Project.id)).all()
+    for project in projects:
+        kind = getattr(project, "kind", None) or "mixset"
+        old_dir = vconfig.project_dir(project.id, project.name, root=root, kind=kind,
+                                      created_at=project.created_at)
+        new_dir = vconfig.organized_dir(root, kind, project.name, project.id,
+                                        project.created_at)
+        if not old_dir.exists():
+            missing += 1          # chưa có file nào — lần tạo sau tự vào chỗ mới
+            continue
+        if os.path.normcase(str(old_dir)) == os.path.normcase(str(new_dir)):
+            already += 1
+            continue
+        try:
+            _relocate(session, project, old_dir, new_dir, lambda: None, "sắp xếp thư mục")
+            moved.append({"id": project.id, "name": project.name,
+                          "folder": str(new_dir.relative_to(root))})
+        except (ProjectBusyError, RenameError) as e:
+            session.rollback()
+            skipped.append({"id": project.id, "name": project.name, "reason": str(e)})
+    return {"moved": moved, "already": already, "no_files": missing, "skipped": skipped}

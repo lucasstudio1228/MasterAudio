@@ -168,7 +168,9 @@ class MediaGroupTests(unittest.TestCase):
                     guard.return_value.__enter__.return_value = None
                     out = change_kind(session, p, "single", media_root=media)
                 track = session.exec(select(Track)).one()
-                new = media / "Track lẻ" / "Bai (#1)"
+                # 2026-11-30: chỗ mới = media/Track lẻ/<YYYY-MM>/<YYYY-MM-DD Bai (#1)>.
+                new = vconfig.organized_dir(media, "single", "Bai", p.id, p.created_at)
+                self.assertEqual(media / "Track lẻ", new.parent.parent)
                 self.assertTrue(out["moved"])
                 self.assertEqual("single", p.kind)
                 self.assertFalse(old.exists())

@@ -187,14 +187,14 @@ def owned_paths(project_id: int, project_name: str | None,
     """(root, path) các thư mục THUỘC project (chỉ những cái đang tồn tại)."""
     if not isinstance(project_id, int) or project_id <= 0:
         raise ProjectCleanupError("Project ID không hợp lệ để xoá dữ liệu.")
-    from backend.video.config import MEDIA_GROUPS, project_folder_name
+    from backend.video.config import media_containers, project_folder_name
 
     media_names = {
         str(project_id), f"project_{project_id}",
         project_folder_name(project_name, project_id),
     }
-    # media/<tên> (project cũ) và media/Mix Set|Track lẻ/<tên> (project mới).
-    media_dirs = [roots.media, *(roots.media / g for g in MEDIA_GROUPS)]
+    # media/<tên> (project cũ), media/<nhóm>/<tên> và media/<nhóm>/<tháng>/<ngày tên>.
+    media_dirs = media_containers(roots.media)
     found: set[Path] = set()
     for folder in media_dirs:
         if folder.is_dir():

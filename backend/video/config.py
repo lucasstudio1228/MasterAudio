@@ -10,6 +10,7 @@ import json
 import re
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
+from datetime import datetime, timezone
 import shutil
 
 # ── Thư mục ─────────────────────────────────────────────────────
@@ -40,16 +41,84 @@ def project_folder_name(project_name: str | None, project_id: int) -> str:
     return f"{name} (#{project_id})" if name else f"project_{project_id}"
 
 # Thư mục nhóm trong media/: Mix Set (nhiều bài ghép 1 video) và Track lẻ (mỗi
-# bài 1 project/video) tách riêng cho dễ theo dõi. Project tạo TRƯỚC khi chia
-# nhóm vẫn nằm thẳng trong media/ — không tự di chuyển (đường dẫn file nằm
-# trong DB, chuyển sai sẽ làm project mất file).
+# bài 1 project/video) tách riêng cho dễ theo dõi. Từ 2026-11-30 trong mỗi nhóm
+# chia tiếp theo THÁNG tạo, tên thư mục có NGÀY tạo ở đầu cho tự xếp theo thời
+# gian:  media/Track lẻ/2026-11/2026-11-30 Tên bài - Ca sĩ (#92)
+# Project cũ (nằm thẳng trong media/ hoặc media/<nhóm>/) vẫn được tìm thấy đúng
+# chỗ cũ; chỉ chuyển sang chỗ mới qua organize_media (dời + sửa đường dẫn DB).
 GROUP_MIXSET = "Mix Set"
 GROUP_SINGLE = "Track lẻ"
 MEDIA_GROUPS = (GROUP_MIXSET, GROUP_SINGLE)
+_MONTH_DIR = re.compile(r"^\d{4}-\d{2}$")
+_DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2} ")
 
 
 def media_group(kind: str | None) -> str:
     return GROUP_SINGLE if (kind or "") == "single" else GROUP_MIXSET
+
+
+def local_created(created_at) -> datetime:
+    """created_at trong DB là giờ UTC (SQLite bỏ múi giờ) → giờ máy để chia
+    tháng/ngày đúng như người dùng thấy."""
+    if not isinstance(created_at, datetime):
+        created_at = datetime.now(timezone.utc)
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    return created_at.astimezone()
+
+
+def dated_folder_name(project_name: str | None, project_id: int, created_at) -> str:
+    """'2026-11-30 Tên (#id)' — ngày tạo ở đầu để mở thư mục là tự xếp theo thời gian."""
+    return f"{local_created(created_at):%Y-%m-%d} {project_folder_name(project_name, project_id)}"
+
+
+def month_folder(created_at) -> str:
+    return f"{local_created(created_at):%Y-%m}"
+
+
+def organized_dir(root: Path, kind: str | None, project_name: str | None,
+                  project_id: int, created_at) -> Path:
+    """Chỗ CHUẨN của project: media/<nhóm>/<YYYY-MM>/<YYYY-MM-DD tên (#id)>."""
+    return (Path(root) / media_group(kind) / month_folder(created_at)
+            / dated_folder_name(project_name, project_id, created_at))
+
+
+def renamed_folder_name(old_folder: str, new_name: str | None, project_id: int) -> str:
+    """Tên thư mục sau khi đổi tên project — giữ nguyên tiền tố ngày nếu có."""
+    match = _DATE_PREFIX.match(old_folder or "")
+    base = project_folder_name(new_name, project_id)
+    return match.group(0) + base if match else base
+
+
+def media_containers(root: Path) -> list[Path]:
+    """Mọi thư mục có thể CHỨA trực tiếp thư mục project: media/, media/<nhóm>/
+    và media/<nhóm>/<YYYY-MM>/ (chỉ những cái đang có)."""
+    root = Path(root)
+    out = [root]
+    for group in MEDIA_GROUPS:
+        base = root / group
+        if not base.is_dir():
+            continue
+        out.append(base)
+        try:
+            out.extend(sorted(p for p in base.iterdir()
+                              if p.is_dir() and _MONTH_DIR.match(p.name)))
+        except OSError:
+            pass
+    return out
+
+
+def find_project_dir(root: Path, project_id: int) -> Path | None:
+    """Thư mục đang có của project (đuôi ' (#id)') trong nhóm/tháng; None nếu chưa có."""
+    suffix = f" (#{project_id})"
+    for container in media_containers(root)[1:]:
+        try:
+            for item in container.iterdir():
+                if item.name.endswith(suffix) and item.is_dir():
+                    return item
+        except OSError:
+            continue
+    return None
 
 
 # DB của app đi cùng thư mục media thật; MEDIA_ROOT bị đổi (test/thư mục tạm)
@@ -57,8 +126,8 @@ def media_group(kind: str | None) -> str:
 _APP_MEDIA_ROOT = MEDIA_ROOT
 
 
-def _project_kind(project_id: int, root: Path) -> str | None:
-    """Loại project trong DB ("mixset"/"single"); None nếu không tra được."""
+def _project_info(project_id: int, root: Path) -> tuple[str, datetime] | None:
+    """(loại, ngày tạo) của project trong DB; None nếu không tra được."""
     if Path(root) != Path(_APP_MEDIA_ROOT):
         return None
     try:
@@ -67,15 +136,25 @@ def _project_kind(project_id: int, root: Path) -> str | None:
         from backend.models import Project
         with Session(engine) as session:
             project = session.get(Project, project_id)
-            return (getattr(project, "kind", None) or "mixset") if project else None
+            if not project:
+                return None
+            return (getattr(project, "kind", None) or "mixset"), project.created_at
     except Exception:  # noqa: BLE001 — DB chưa sẵn sàng/test: dùng chỗ cũ
         return None
 
 
+def _project_kind(project_id: int, root: Path) -> str | None:
+    """Loại project trong DB ("mixset"/"single"); None nếu không tra được."""
+    info = _project_info(project_id, root)
+    return info[0] if info else None
+
+
 def project_dir(project_id: int, project_name: str | None = None, *,
-                kind: str | None = None, root: Path | None = None) -> Path:
-    """media/<nhóm>/<tên> (#id). Thư mục đã có ở đâu thì dùng đúng chỗ đó
-    (project cũ nằm thẳng trong media/); chưa có thì đặt theo nhóm của project."""
+                kind: str | None = None, root: Path | None = None,
+                created_at=None) -> Path:
+    """Thư mục media của project. Đã có ở đâu thì dùng đúng chỗ đó (media/,
+    media/<nhóm>/ hay media/<nhóm>/<tháng>/); chưa có thì đặt ở chỗ chuẩn
+    media/<nhóm>/<YYYY-MM>/<YYYY-MM-DD tên (#id)>."""
     root = Path(root or MEDIA_ROOT)
     folder = project_folder_name(project_name, project_id)
     legacy = root / folder
@@ -84,7 +163,16 @@ def project_dir(project_id: int, project_name: str | None = None, *,
     for group in MEDIA_GROUPS:
         if (root / group / folder).exists():
             return root / group / folder
-    kind = kind or _project_kind(project_id, root)
+    found = find_project_dir(root, project_id)
+    if found is not None:
+        return found
+    if created_at is None:
+        info = _project_info(project_id, root)
+        if info:
+            kind = kind or info[0]
+            created_at = info[1]
+    if created_at is not None:
+        return organized_dir(root, kind, project_name, project_id, created_at)
     return legacy if kind is None else root / media_group(kind) / folder
 
 def images_dir(project_id: int, project_name: str | None = None) -> Path:
