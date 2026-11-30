@@ -666,14 +666,41 @@ def _drain() -> None:
 
 
 # ── 1 bài ────────────────────────────────────────────────────────
-def guess_vocal_gender(title: str, artist: str) -> str:
+_GENDER_QUESTION = ("Giọng hát chính của bài «{title}» do «{artist}» thể hiện là "
+                    "nam, nữ hay song ca nam-nữ? Chỉ trả lời đúng 1 từ: male, "
+                    "female, duet hoặc unknown. Chỉ chọn duet khi cả nam và nữ "
+                    "đều thực sự hát trong bài.")
+
+
+def _open_director_ai(log):
+    """Phiên ChatGPT WEB cho phần Suno (đoán giọng + AI Music Director) — KHÔNG
+    dùng API OpenAI bằng key. Cửa sổ chỉ mở ở câu hỏi đầu tiên."""
+    from .chatgpt_web import ChatGPTWebSession
+    return ChatGPTWebSession(log)
+
+
+def guess_vocal_gender(title: str, artist: str, ask=None) -> str:
     """Hỏi AI kiểu giọng chính → male | female | duet | "".
 
+    ask(prompt) → chữ trả lời: hỏi qua ChatGPT web (phần Suno). Không có ask →
+    API OpenAI (chỉ còn luồng prompt video dùng).
     ``duet`` chỉ dùng khi bài thật sự có cả giọng nam và nữ, không chỉ vì tên
     nghệ sĩ có ``feat.``. Người dùng chọn tay ở tab ② thì không gọi hàm này.
     """
     if not artist.strip():
         return ""
+    if ask is not None:
+        try:
+            _checkpoint()
+            ans = (ask(_GENDER_QUESTION.format(title=title, artist=artist)) or "")
+        except OperationCancelled:
+            raise
+        except Exception:
+            return ""
+        ans = ans.strip().strip("`*\"'. ").lower()
+        return ("duet" if ans.startswith("duet") else
+                "female" if ans.startswith("female") else
+                "male" if ans.startswith("male") else "")
     try:
         _checkpoint()
         from openai import OpenAI
@@ -689,10 +716,7 @@ def guess_vocal_gender(title: str, artist: str) -> str:
         r = client.chat.completions.create(
             model=model, temperature=0, max_tokens=8, timeout=30,
             messages=[{"role": "user", "content":
-                       f"Giọng hát chính của bài «{title}» do «{artist}» thể hiện là "
-                       "nam, nữ hay song ca nam-nữ? Chỉ trả lời đúng 1 từ: male, "
-                       "female, duet hoặc unknown. Chỉ chọn duet khi cả nam và nữ "
-                       "đều thực sự hát trong bài."}])
+                       _GENDER_QUESTION.format(title=title, artist=artist)}])
         ans = (r.choices[0].message.content or "").strip().lower()
     except Exception:
         return ""
@@ -835,6 +859,23 @@ def _process(sid: int, page, dry: bool, reopen_page=None, ensure_page_fn=None):
         new_drv.debug_dir = work / "_debug"
         latest_drv[0] = new_drv
         return new_drv
+    web_ai: list = [None]          # phiên ChatGPT web (đoán giọng + Music Director)
+
+    def web_ask(prompt: str) -> str:
+        if web_ai[0] is None:
+            web_ai[0] = _open_director_ai(log)
+        if web_ai[0] is None:
+            from .chatgpt_web import ChatGPTWebError
+            raise ChatGPTWebError("ChatGPT web không bật.")
+        return web_ai[0].ask(prompt)
+
+    def close_web_ai() -> None:
+        sess, web_ai[0] = web_ai[0], None
+        if sess is not None:
+            try:
+                sess.close()
+            except Exception:
+                pass
     try:
         if manual_watch:
             drv = _acquire_driver()
@@ -899,7 +940,7 @@ def _process(sid: int, page, dry: bool, reopen_page=None, ensure_page_fn=None):
                     lyrics_lang = lyrics_language(lyrics, project_music_line)
 
             if gender not in ("male", "female", "duet"):
-                gender = guess_vocal_gender(title, artist)
+                gender = guess_vocal_gender(title, artist, ask=web_ask)
                 if gender:
                     _mark([sid], "running", None, vocal_gender=gender)
                     cast_vi = {"male": "nam", "female": "nữ",
@@ -907,9 +948,6 @@ def _process(sid: int, page, dry: bool, reopen_page=None, ensure_page_fn=None):
                     log(f"AI phân tích giọng hát gốc là {cast_vi}"
                         " (sửa được ở tab ②).")
 
-            from backend.core_bridge import get_api_config_from_db
-            db_file_for_cfg = str(getattr(engine.url, "database", None) or DB_PATH)
-            api_config = get_api_config_from_db(db_file_for_cfg)
             selected_solos = parse_solo_instruments(
                 featured_instrument, creative_instrument=project_creative_instrument)
             md_sig = director_signature(
@@ -922,8 +960,8 @@ def _process(sid: int, page, dry: bool, reopen_page=None, ensure_page_fn=None):
                 vocal_gender=gender,
                 featured_instrument=featured_instrument,
             )
-            expected_sig = ("md:ai:" if getattr(api_config, "api_key", None)
-                            else "md:local:") + md_sig
+            # Gói AI đã lưu (ChatGPT web, hoặc API cũ trước 2026-11-30) vẫn dùng lại được.
+            ai_sigs = ("md:web:" + md_sig, "md:ai:" + md_sig)
 
             dynamic_exclusions: str | None = None
             dynamic_sliders: dict | None = None
@@ -968,7 +1006,7 @@ def _process(sid: int, page, dry: bool, reopen_page=None, ensure_page_fn=None):
                 log("AI Music Director: chế độ tạo lại chỉ đổi Tempo — giữ nguyên "
                     "toàn bộ Lyrics/Styles/thông số đã lưu.")
             elif (cached_styles.strip() and lyrics_suno.strip()
-                  and cached_style_sig == expected_sig):
+                  and cached_style_sig in ai_sigs):
                 styles = cached_styles.strip()
                 lyrics = lyrics_suno.strip()
                 dynamic_exclusions = cached_exclusions
@@ -990,7 +1028,8 @@ def _process(sid: int, page, dry: bool, reopen_page=None, ensure_page_fn=None):
                     lyrics_lang=lyrics_lang,
                     # Bài mới tự sáng tác: giữ lời tự nhiên, không đổi sang «_».
                     underscore_formatting=not original_mode,
-                    api_config=api_config,
+                    api_config=None,          # phần Suno: ChatGPT web, không dùng API key
+                    ai_ask=web_ask,
                     log=log,
                 )
                 suno_text = director_res.lyrics
@@ -998,7 +1037,7 @@ def _process(sid: int, page, dry: bool, reopen_page=None, ensure_page_fn=None):
                 dynamic_exclusions = director_res.exclude_styles
                 dynamic_sliders = director_res.sliders
                 dynamic_max_mode = director_res.max_mode
-                sig_prefix = "md:ai:" if director_res.source == "ai" else "md:local:"
+                sig_prefix = "md:web:" if director_res.source == "ai" else "md:local:"
                 extra_fields: dict = {}
                 if gender not in ("male", "female", "duet") and director_res.vocal_gender in (
                     "male", "female", "duet"
@@ -1019,6 +1058,7 @@ def _process(sid: int, page, dry: bool, reopen_page=None, ensure_page_fn=None):
                 )
                 lyrics = suno_text
 
+            close_web_ai()            # đóng cửa sổ ChatGPT trước khi sang Suno
             log(f"Styles (AI Music Director): {styles}")
             if dynamic_exclusions is not None:
                 log(f"Exclude Styles: {dynamic_exclusions or '(trống)'}")
@@ -1227,6 +1267,7 @@ def _process(sid: int, page, dry: bool, reopen_page=None, ensure_page_fn=None):
             _mark([sid], "failed", raw_why[:600] + (f" (ảnh chụp: {shot})" if shot else ""))
             log(f"lỗi: {e}")
     finally:
+        close_web_ai()
         _set_human("")
         try:
             with Session(engine) as s_done:

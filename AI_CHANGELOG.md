@@ -363,3 +363,14 @@
 - **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
 - **Kiểm thử:** Ran 128 tests in 8.801s
 - **Tồn đọng:** không.
+
+## 2026-11-30 11:40 — Phần Suno dùng ChatGPT WEB thay API OpenAI + model mạnh nhất, suy nghĩ High (gộp từ tool chính)
+- **Yêu cầu:** «phần Suno phải dùng Chatgpt web chứ không phải API OpenAI bằng key»; «Chatgpt web luôn phải sử dụng model mạnh nhất và chế độ thinking là high».
+- **File đã đổi:** sao lưu bản cũ ở `Trash/backup_chatgpt_web_20261130/`.
+  - Mới: `backend/cover/chatgpt_web.py`.
+  - Thay: `backend/cover/music_director.py`, `backend/cover/suno_jobs.py`, `backend/cover/ai_songwriter.py`, `backend/batch_service.py`, `tests/test_music_director.py`, `tests/test_ai_songwriter.py`.
+  - Các file này trước khi sửa giống hệt bản bên tool chính, nên chép thẳng sang.
+- **Trước:** AI Music Director, đoán giọng và sáng tác lời gọi API OpenAI bằng key.
+- **Sau:** cả ba hỏi ChatGPT web trong cửa sổ riêng của tool. Mỗi lần tool tự chọn model mạnh nhất và mức suy nghĩ High. Nếu web không dùng được, AI Music Director dùng bộ dựng cục bộ.
+- **Kiểm thử:** toàn bộ unittest của Cover Audio Tool đạt 147/147.
+- **Tồn đọng:** «AI viết prompt» (`video/suno_prompt.py`) vẫn dùng API key.

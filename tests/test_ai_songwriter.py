@@ -44,9 +44,47 @@ CFG = SimpleNamespace(api_key="test-key", model="gpt-4o-mini")
 
 
 class SongwriterTests(unittest.TestCase):
-    def test_no_api_key_is_clear_error(self):
-        with self.assertRaisesRegex(ai_songwriter.SongwriterError, "API key"):
-            ai_songwriter.plan_concepts(2, "mưa", api_config=SimpleNamespace(api_key=""))
+    def test_uses_chatgpt_web_not_api_key(self):
+        # Phần Suno dùng ChatGPT WEB (2026-11-30): không cần API key, không mở trình
+        # duyệt khi chưa hỏi.
+        from backend.cover.chatgpt_web import ChatGPTWebSession
+        client, model = ai_songwriter._client_and_model(SimpleNamespace(api_key=""))
+        self.assertIsInstance(client, ChatGPTWebSession)
+        self.assertEqual("chatgpt-web", model)
+        self.assertIsNone(client._pool)
+        client.close()
+
+    def test_web_reply_parsed_and_web_error_is_clear(self):
+        from backend.cover.chatgpt_web import ChatGPTWebError
+
+        class Web:
+            def __init__(self, reply=None, exc=None):
+                self.reply, self.exc, self.prompts, self.closed = reply, exc, [], 0
+
+            def ask(self, prompt):
+                self.prompts.append(prompt)
+                if self.exc:
+                    raise self.exc
+                return self.reply
+
+            def close(self):
+                self.closed += 1
+
+        web = Web('```json\n{"songs": [{"title": "Mưa Phố", "concept": "a", '
+                  '"vocal_gender": "female"}]}\n```')
+        with mock.patch.object(ai_songwriter, "_client_and_model",
+                               return_value=(web, "chatgpt-web")):
+            out = ai_songwriter.plan_concepts(1, "mưa", music_style="Ballad")
+        self.assertEqual(("Mưa Phố", "female"), (out[0]["title"], out[0]["vocal_gender"]))
+        self.assertIn("theme", web.prompts[0])
+        self.assertEqual(1, web.closed)                  # đóng cửa sổ ChatGPT sau khi xong
+        bad = Web(exc=ChatGPTWebError("Chưa đăng nhập"))
+        with mock.patch.object(ai_songwriter, "_client_and_model",
+                               return_value=(bad, "chatgpt-web")):
+            with self.assertRaisesRegex(ai_songwriter.SongwriterError,
+                                        ai_songwriter.WEB_UNAVAILABLE):
+                ai_songwriter.write_song({"title": "X"})
+        self.assertEqual(1, bad.closed)
 
     def test_plan_concepts_dedupes_and_fills_count(self):
         fake = FakeClient([{"songs": [

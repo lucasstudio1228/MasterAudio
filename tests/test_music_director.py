@@ -121,6 +121,22 @@ def _make_valid_ai_json(
     )
 
 
+class _FakeWebSession:
+    """Giả lập ChatGPTWebSession: trả lần lượt các câu trả lời, ghi lại prompt."""
+
+    def __init__(self, outputs: list[str]):
+        self.outputs = list(outputs)
+        self.prompts: list[str] = []
+        self.closed = 0
+
+    def ask(self, prompt: str) -> str:
+        self.prompts.append(prompt)
+        return self.outputs[min(len(self.prompts) - 1, len(self.outputs) - 1)]
+
+    def close(self) -> None:
+        self.closed += 1
+
+
 def _mock_openai_sequence(outputs: list[str]):
     calls: list[list[dict]] = []
 
@@ -572,6 +588,82 @@ class ValidationLimitsAndAutoRepairTests(unittest.TestCase):
         self.assertIn("Đêm_nay_ngoài_phố_mưa_rơi_nhẹ_nhàng", res.lyrics)
 
 
+class ChatGPTWebDirectorTests(unittest.TestCase):
+    """Phần Suno hỏi ChatGPT WEB thay cho API OpenAI bằng key (2026-11-30)."""
+
+    _STRUCT = (
+        "[Verse 1 - Intimate Storytelling Vocal]\n"
+        "Đêm_nay_ngoài_phố_mưa_rơi_nhẹ_nhàng\n"
+        "Lòng_anh_chợt_nhớ_ánh_mắt_em_cười_(em_ơi)\n\n"
+        "[Chorus - Emotional Climax, Full Band]\n"
+        "Người_ơi_xin_giữ_lấy_những_phút_giây\n"
+        "Dẫu_mai_xa_cách_vẫn_thương_trọn_đời"
+    )
+
+    def _ok_json(self):
+        return _make_valid_ai_json(
+            structured_lyrics=self._STRUCT,
+            style="Vietnamese Ballad, 72 BPM, warm piano, soft strings, emotional male vocal, "
+                  "continuous vocal melody throughout, sung in Vietnamese",
+            exclude_styles="edm drop, autotune rap, muddy mix",
+        )
+
+    def test_web_answer_in_code_block_is_used_without_api(self):
+        web = _FakeWebSession(["```json\n" + self._ok_json() + "\n```"])
+        with mock.patch("openai.OpenAI", side_effect=AssertionError("không được gọi API")):
+            res = run_music_director(original_lyrics=SAMPLE_VN_LYRICS,
+                                     music_style="Vietnamese Ballad", vocal_gender="male",
+                                     api_config=None, ai_ask=web.ask)
+        self.assertEqual("ai", res.source)
+        self.assertEqual(1, len(web.prompts))
+        self.assertIn(MUSIC_DIRECTOR_SYSTEM_PROMPT.strip()[:60], web.prompts[0])
+        self.assertIn("```json", web.prompts[0])
+        self.assertIn("Người_ơi_xin_giữ_lấy_những_phút_giây", res.lyrics)
+
+    def test_web_unavailable_falls_back_to_local_builder_once(self):
+        from backend.cover.chatgpt_web import ChatGPTWebError
+        calls = []
+
+        def ask(prompt):
+            calls.append(prompt)
+            raise ChatGPTWebError("Chưa đăng nhập ChatGPT web")
+
+        logs: list[str] = []
+        res = run_music_director(original_lyrics=SAMPLE_VN_LYRICS, music_style="Vietnamese Ballad",
+                                 vocal_gender="male", ai_ask=ask, log=logs.append)
+        self.assertEqual("fallback:web-error", res.source)
+        self.assertEqual(1, len(calls))                  # không hỏi lại (đỡ chờ 10 phút × 3)
+        self.assertTrue(any("ChatGPT web không dùng được" in m for m in logs))
+        self.assertTrue(res.lyrics.strip())
+
+    def test_web_bad_json_is_repaired_on_next_turn(self):
+        web = _FakeWebSession(["Xin lỗi, tôi chưa hiểu.", self._ok_json()])
+        res = run_music_director(original_lyrics=SAMPLE_VN_LYRICS, music_style="Vietnamese Ballad",
+                                 vocal_gender="male", ai_ask=web.ask)
+        self.assertEqual(("ai", 1), (res.source, res.repair_attempts))
+        self.assertEqual(2, len(web.prompts))
+
+    def test_gender_guess_uses_web_answer(self):
+        self.assertEqual("female", suno_jobs.guess_vocal_gender("Bài", "Ca sĩ", ask=lambda _p: "**Female**"))
+        self.assertEqual("duet", suno_jobs.guess_vocal_gender("Bài", "A ft B", ask=lambda _p: "duet"))
+        self.assertEqual("", suno_jobs.guess_vocal_gender("Bài", "Ca sĩ", ask=lambda _p: "unknown"))
+
+        def boom(_p):
+            raise RuntimeError("cửa sổ đóng")
+        self.assertEqual("", suno_jobs.guess_vocal_gender("Bài", "Ca sĩ", ask=boom))
+
+    def test_session_is_lazy_and_blocked_in_tests(self):
+        from backend.cover import chatgpt_web
+        sess = chatgpt_web.ChatGPTWebSession()
+        self.assertIsNone(sess._pool)                    # chưa mở trình duyệt khi chưa hỏi
+        with mock.patch.dict("os.environ", {"COVER_BLOCK_CHATGPT_WEB": "1"}):
+            with self.assertRaises(chatgpt_web.ChatGPTWebError):
+                sess.ask("xin chào")
+        sess.close()
+        prompt = chatgpt_web.build_prompt("LUẬT A", "DỮ LIỆU B")
+        self.assertLess(prompt.index("LUẬT A"), prompt.index("DỮ LIỆU B"))
+
+
 class BatchQueueAndDriverIntegrationTests(unittest.TestCase):
     """Nhóm 5: Tích hợp batch nhiều bài độc lập, không ghi đè lyrics_text, truyền đủ sang CoverDriver."""
 
@@ -677,7 +769,9 @@ class BatchQueueAndDriverIntegrationTests(unittest.TestCase):
                     solo_instruments=[],
                 )
 
-                client, api_calls = _mock_openai_sequence([ai_out_1, ai_out_2])
+                # Phần Suno hỏi ChatGPT WEB (không dùng API key): giả lập phiên web.
+                web = _FakeWebSession([ai_out_1, ai_out_2])
+                api_calls = web.prompts
                 prepared_records: list[dict] = []
 
                 class CapturingDriver:
@@ -706,13 +800,15 @@ class BatchQueueAndDriverIntegrationTests(unittest.TestCase):
                      mock.patch.object(suno_jobs, "engine", eng), \
                      mock.patch.object(suno_jobs, "get_workflow", return_value={"semi_manual": False}), \
                      mock.patch.object(suno_jobs, "CoverDriver", CapturingDriver), \
-                     mock.patch("backend.core_bridge.get_api_config_from_db", return_value=_FakeApiConfig()), \
-                     mock.patch("openai.OpenAI", return_value=client):
+                     mock.patch.object(suno_jobs, "_open_director_ai", return_value=web), \
+                     mock.patch("openai.OpenAI", side_effect=AssertionError("không được gọi API")):
                     # Chạy dry=True để kiểm tra toàn bộ pipeline tới hết prepare_cover
                     suno_jobs._process(sid1, "page", dry=True)
                     suno_jobs._process(sid2, "page", dry=True)
 
                 self.assertEqual(len(api_calls), 2)
+                self.assertIn("### VAI TRÒ VÀ LUẬT", api_calls[0])
+                self.assertGreaterEqual(web.closed, 2)        # đóng ChatGPT trước khi sang Suno
                 self.assertEqual(len(prepared_records), 2)
 
                 # Bài 1: có Trumpet Solo trong Lyrics + Style, Exclude Styles KHÔNG chặn solo, Chiều -> Triều
@@ -966,6 +1062,123 @@ class BatchQueueAndDriverIntegrationTests(unittest.TestCase):
                 self.assertEqual(timeline, ["ai_music_director", "open_browser", "prepare_cover"])
             finally:
                 eng.dispose()
+
+
+class _FakeModelMenuPage:
+    """Trang ChatGPT giả: nút model + menu (model = menuitemradio, mức suy nghĩ =
+    thanh trượt 0..2) — đủ để kiểm _ensure_strongest_model không cần trình duyệt."""
+    LEVELS = ["Instant", "Medium", "High"]
+
+    def __init__(self, models, checked=0, level=1):
+        self.models, self.checked, self.level = list(models), checked, level
+        self.open = False
+        self.clicked_models: list[str] = []
+        page = self
+
+        class _Btn:
+            def click(self_inner):
+                page.open = True
+
+            def inner_text(self_inner):
+                return page.LEVELS[page.level]
+
+        class _Loc:
+            def __init__(self_inner, sel):
+                self_inner.sel = sel
+
+            def nth(self_inner, i):
+                outer = self_inner
+
+                class _Item:
+                    def click(self_item):
+                        assert "menuitemradio" in outer.sel and page.open
+                        page.checked = i
+                        page.clicked_models.append(page.models[i])
+                        page.open = False          # chọn model là menu đóng lại
+                return _Item()
+
+            @property
+            def first(self_inner):
+                return self_inner
+
+            def focus(self_inner):
+                assert "slider" in self_inner.sel and page.open
+                page.focused = True
+
+        class _Keyboard:
+            def press(self_inner, key):
+                if key == "End" and getattr(page, "focused", False):
+                    page.level = len(page.LEVELS) - 1
+                if key == "Escape":
+                    page.open = False
+                    page.focused = False
+
+        self.btn, self.keyboard, self._Loc = _Btn(), _Keyboard(), _Loc
+
+    def locator(self, sel):
+        return self._Loc(sel)
+
+    def evaluate(self, js, *args):
+        from backend.cover import chatgpt_web as W
+        assert js is W._MENU_JS
+        if not self.open:
+            return {"radios": [], "slider": None}
+        return {"radios": [{"t": m, "on": i == self.checked} for i, m in enumerate(self.models)],
+                "slider": {"now": self.level, "max": len(self.LEVELS) - 1}}
+
+
+class ChatGPTWebModelTests(unittest.TestCase):
+    """Yêu cầu 2026-11-30: ChatGPT web luôn dùng model mạnh nhất + suy nghĩ High."""
+
+    def test_strongest_model_is_highest_version_not_leaving(self):
+        from backend.cover.chatgpt_web import model_score, pick_strongest
+        menu = ["GPT-6", "GPT-6.2", "GPT-5.6 Sol | Leaving on December 23"]
+        self.assertEqual(1, pick_strongest(menu))
+        self.assertEqual(2, pick_strongest(["GPT-6.9", "GPT-6.2", "GPT-6.10"]))
+        self.assertEqual(1, pick_strongest(["GPT-7 mini", "GPT-6.2", "GPT-7 Instant"]))
+        self.assertGreater(model_score("GPT-6.2 Pro"), model_score("GPT-6.2"))
+        self.assertGreater(model_score("GPT-6.2 Thinking"), model_score("GPT-6.2"))
+        self.assertIsNone(pick_strongest([]))
+
+    def _run(self, page):
+        from backend.cover import chatgpt_web as W
+        from backend.video import browser_base as BB
+        logs: list[str] = []
+        sess = W.ChatGPTWebSession(logs.append)
+        sess.page = page
+        with mock.patch.object(BB, "query_first", return_value=page.btn), \
+             mock.patch.object(BB, "wait_ms", lambda *_a, **_k: None):
+            sess._ensure_strongest_model()
+        return sess, logs
+
+    def test_picks_strongest_model_and_raises_thinking_to_high(self):
+        page = _FakeModelMenuPage(["GPT-6", "GPT-6.2", "GPT-5.6 Sol | Leaving on December 23"],
+                                  checked=0, level=1)
+        sess, logs = self._run(page)
+        self.assertEqual(["GPT-6.2"], page.clicked_models)
+        self.assertEqual("High", page.LEVELS[page.level])
+        self.assertFalse(page.open)                       # menu đã đóng lại
+        self.assertEqual("GPT-6.2", sess.model_name)
+        self.assertTrue(sess._model_ok)
+        self.assertIn("model GPT-6.2 · suy nghĩ High", logs[-1])
+        # Lần hỏi sau trong cùng phiên không mở menu lại.
+        page.level = 0
+        sess._ensure_strongest_model()
+        self.assertEqual(0, page.level)
+
+    def test_already_best_does_not_click_model(self):
+        page = _FakeModelMenuPage(["GPT-6.2", "GPT-6"], checked=0, level=2)
+        sess, logs = self._run(page)
+        self.assertEqual([], page.clicked_models)
+        self.assertEqual(2, page.level)
+        self.assertTrue(sess._model_ok)
+
+    def test_menu_problem_only_warns(self):
+        page = _FakeModelMenuPage(["GPT-6.2"])
+        page.evaluate = mock.Mock(side_effect=RuntimeError("menu đổi giao diện"))
+        sess, logs = self._run(page)
+        self.assertFalse(sess._model_ok)
+        self.assertIn("Không chọn được model", logs[-1])
 
 
 if __name__ == "__main__":

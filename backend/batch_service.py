@@ -1196,7 +1196,7 @@ def _ai_concept_text(concept: dict) -> str:
 def _ensure_ai_lyrics(project_id: int, say=None) -> bool:
     """Project kiểu «Sáng tác bằng ChatGPT» → viết lời nếu bài chưa có lời.
     Trả True nếu là project AI (dù đã có lời sẵn), False với project cover thường.
-    Lỗi thiếu API key → _StopAll (bài nào cũng sẽ lỗi như nhau)."""
+    ChatGPT web không dùng được (chưa đăng nhập…) → _StopAll (bài nào cũng lỗi như nhau)."""
     from backend.cover import ai_songwriter
     with Session(engine) as session:
         project = session.get(Project, project_id)
@@ -1228,7 +1228,7 @@ def _ensure_ai_lyrics(project_id: int, say=None) -> bool:
             concept, music_style=music_style, music_line=music_line,
             api_config=_ai_api_config(), avoid_titles=avoid, log=say)
     except ai_songwriter.SongwriterError as exc:
-        if "API key" in str(exc):
+        if ai_songwriter.WEB_UNAVAILABLE in str(exc) or "API key" in str(exc):
             raise _StopAll(str(exc)) from exc
         raise RuntimeError(str(exc)) from exc
     with Session(engine) as session:

@@ -24,7 +24,7 @@ MAX_COUNT = 20
 
 
 class SongwriterError(RuntimeError):
-    """Lỗi sáng tác lời (thiếu API key, AI trả sai định dạng…)."""
+    """Lỗi sáng tác lời (ChatGPT web chưa đăng nhập, AI trả sai định dạng…)."""
 
 
 _RULES_VI = """LUẬT SÁNG TÁC (bắt buộc):
@@ -57,21 +57,34 @@ def _say(log: Callable[[str], None] | None, msg: str) -> None:
             pass
 
 
-def _client_and_model(api_config: Any):
-    if not api_config or not getattr(api_config, "api_key", None):
-        raise SongwriterError(
-            "Chưa cấu hình API key OpenAI trong Cài đặt — kiểu «Sáng tác bằng ChatGPT» "
-            "cần API key để viết lời.")
-    from openai import OpenAI
-    client = OpenAI(timeout=90.0, max_retries=1, **api_config.to_client_kwargs())
-    model = getattr(api_config, "model", None) or _FALLBACK_MODEL
-    if str(model).lower().startswith("claude"):
-        model = _FALLBACK_MODEL
-    return client, model
+def _client_and_model(api_config: Any = None, log: Callable[[str], None] | None = None):
+    """Phần Suno dùng ChatGPT WEB (2026-11-30), KHÔNG dùng API OpenAI bằng key —
+    api_config chỉ còn để tương thích. Cửa sổ ChatGPT mở ở câu hỏi đầu tiên."""
+    from .chatgpt_web import MODEL_TAG, ChatGPTWebSession
+    return ChatGPTWebSession(log), MODEL_TAG
+
+
+def _close(client: Any) -> None:
+    close = getattr(client, "close", None)
+    if callable(close):
+        try:
+            close()
+        except Exception:
+            pass
+
+
+WEB_UNAVAILABLE = "ChatGPT web không dùng được"
 
 
 def _chat_json(client: Any, model: str, system: str, user: str,
                temperature: float = 0.8) -> dict:
+    if hasattr(client, "ask") and not hasattr(client, "chat"):
+        from .chatgpt_web import ChatGPTWebError, build_prompt
+        try:
+            text = (client.ask(build_prompt(system, user)) or "").strip()
+        except ChatGPTWebError as exc:
+            raise SongwriterError(f"{WEB_UNAVAILABLE}: {exc}") from exc
+        return _parse_reply(text)
     kwargs: dict[str, Any] = {
         "model": model, "temperature": temperature, "max_tokens": 4096,
         "messages": [{"role": "system", "content": system},
@@ -85,7 +98,10 @@ def _chat_json(client: Any, model: str, system: str, user: str,
             resp = client.chat.completions.create(**kwargs)
         else:
             raise
-    text = (resp.choices[0].message.content or "").strip()
+    return _parse_reply((resp.choices[0].message.content or "").strip())
+
+
+def _parse_reply(text: str) -> dict:
     fenced = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text, flags=re.I | re.S)
     if fenced:
         text = fenced.group(1).strip()
@@ -132,7 +148,15 @@ def plan_concepts(count: int, theme: str, *, music_style: str = "", music_line: 
     theme = " ".join((theme or "").split())
     if not theme:
         raise SongwriterError("Hãy nhập chủ đề / ý tưởng cho bài hát.")
-    client, model = _client_and_model(api_config)
+    client, model = _client_and_model(api_config, log)
+    try:
+        return _plan_concepts(client, model, count, theme, music_style, music_line, log)
+    finally:
+        _close(client)
+
+
+def _plan_concepts(client: Any, model: str, count: int, theme: str, music_style: str,
+                   music_line: str, log: Callable[[str], None] | None) -> list[dict]:
     ctx = _context(music_style, music_line)
     system = ("Bạn là nhạc sĩ kiêm A&R chuyên nghiệp. Lập kế hoạch các bài hát MỚI, "
               "mỗi bài một câu chuyện/góc nhìn riêng, không bài nào giống bài nào. "
@@ -244,7 +268,17 @@ def write_song(concept: dict, *, music_style: str = "", music_line: str = "",
                log: Callable[[str], None] | None = None) -> dict:
     """Viết lời cho 1 ý tưởng: nháp → tự phê bình + sửa. → {title, lyrics,
     vocal_gender, notes}."""
-    client, model = _client_and_model(api_config)
+    client, model = _client_and_model(api_config, log)
+    try:
+        return _write_song(client, model, concept, music_style, music_line,
+                           avoid_titles, log)
+    finally:
+        _close(client)
+
+
+def _write_song(client: Any, model: str, concept: dict, music_style: str, music_line: str,
+                avoid_titles: list[str] | None,
+                log: Callable[[str], None] | None) -> dict:
     ctx = _context(music_style, music_line)
     system = ("Bạn là nhạc sĩ chuyên nghiệp, giỏi viết lời có vần, dễ hát, giàu hình ảnh "
               f"bằng {ctx['language']}. Chỉ trả JSON.\n" + _RULES_VI)

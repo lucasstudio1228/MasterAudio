@@ -1287,8 +1287,13 @@ def run_music_director(
     api_config: Any = None,
     max_repairs: int = MAX_REPAIR_ATTEMPTS,
     log: Callable[[str], None] | None = None,
+    ai_ask: Callable[[str], str] | None = None,
 ) -> MusicDirectorResult:
-    """Chạy toàn bộ pipeline AI Music Director cho 1 bài hát độc lập."""
+    """Chạy toàn bộ pipeline AI Music Director cho 1 bài hát độc lập.
+
+    ai_ask(prompt) -> chữ trả lời: hỏi ChatGPT WEB (phần Suno, 2026-11-30) thay cho
+    API OpenAI. ChatGPT web không dùng được (chưa đăng nhập…) → bộ dựng cục bộ.
+    """
 
     def say(msg: str) -> None:
         if log:
@@ -1326,9 +1331,7 @@ def run_music_director(
     selected_solos = parse_solo_instruments(featured_instrument, creative_instrument=creative_instrument)
     explicit_gender = vocal_gender if vocal_gender in ("male", "female", "duet") else ""
 
-    # Khi chưa cấu hình API key -> dùng gói cục bộ chuẩn hóa và vẫn đi qua đúng Validation Engine.
-    if not api_config or not getattr(api_config, "api_key", None):
-        say("AI Music Director: chưa cấu hình OpenAI API key — dùng bộ dựng cấu trúc cục bộ.")
+    def _local_result(source: str) -> MusicDirectorResult:
         local_pkg = build_local_director_package(
             original_lyrics=clean_orig,
             requested_genre=requested_genre,
@@ -1357,16 +1360,25 @@ def run_music_director(
         )
         if not ok:
             raise MusicDirectorError("Bộ dựng cục bộ không đạt kiểm tra Suno: " + "; ".join(errs))
-        return _package_to_result(norm_pkg, source="fallback:no-key", repair_attempts=0)
+        return _package_to_result(norm_pkg, source=source, repair_attempts=0)
 
-    from openai import OpenAI
+    # Không có ChatGPT web lẫn API key -> gói cục bộ chuẩn hóa, vẫn qua đúng Validation Engine.
+    if ai_ask is None and (not api_config or not getattr(api_config, "api_key", None)):
+        say("AI Music Director: chưa cấu hình OpenAI API key — dùng bộ dựng cấu trúc cục bộ.")
+        return _local_result("fallback:no-key")
 
-    # timeout=65s, max_retries=0 để 1 lượt proxy treo không giữ luồng suốt 4 phút;
-    # vòng lặp thông minh bên dưới đã chủ động retry tối đa 3 lần kèm thông tin sửa lỗi.
-    client = OpenAI(timeout=65.0, max_retries=0, **api_config.to_client_kwargs())
-    model = getattr(api_config, "model", None) or _FALLBACK_MODEL
-    if str(model).lower().startswith("claude"):
-        model = _FALLBACK_MODEL
+    client = None
+    if ai_ask is not None:
+        model = "ChatGPT web"
+    else:
+        from openai import OpenAI
+
+        # timeout=65s, max_retries=0 để 1 lượt proxy treo không giữ luồng suốt 4 phút;
+        # vòng lặp thông minh bên dưới đã chủ động retry tối đa 3 lần kèm thông tin sửa lỗi.
+        client = OpenAI(timeout=65.0, max_retries=0, **api_config.to_client_kwargs())
+        model = getattr(api_config, "model", None) or _FALLBACK_MODEL
+        if str(model).lower().startswith("claude"):
+            model = _FALLBACK_MODEL
 
     orig_sung_lines = [ln for ln in clean_orig.split("\n") if ln.strip()]
     orig_word_count = len(_word_tokens(clean_orig))
@@ -1435,22 +1447,39 @@ def run_music_director(
                 max_repairs=max_repairs,
             )
         )
-        try:
-            raw_output = _call_chat_completion(
-                client,
-                model=model,
-                messages=[
-                    {"role": "system", "content": MUSIC_DIRECTOR_SYSTEM_PROMPT},
-                    {"role": "user", "content": user_msg},
-                ],
-            )
-        except Exception as exc:
-            safe_err = _safe_api_error(exc)
-            last_errors = [f"Lỗi kết nối OpenAI API: {safe_err}"]
-            say(f"AI Music Director: lỗi gọi API (lần {attempt_idx + 1}/{total_attempts}): {safe_err}")
-            if attempt_idx + 1 >= total_attempts:
-                break
-            continue
+        if ai_ask is not None:
+            from .chatgpt_web import ChatGPTWebError, build_prompt
+            try:
+                raw_output = (ai_ask(build_prompt(MUSIC_DIRECTOR_SYSTEM_PROMPT, user_msg))
+                              or "").strip()
+            except ChatGPTWebError as exc:
+                # Chưa đăng nhập / giao diện đổi: hỏi lại cũng lỗi y hệt (và phải chờ
+                # lâu) → dùng bộ dựng cục bộ để bài vẫn chạy tiếp.
+                say(f"AI Music Director: ChatGPT web không dùng được ({exc}) — "
+                    "dùng bộ dựng cấu trúc cục bộ.")
+                return _local_result("fallback:web-error")
+            if not raw_output:
+                last_errors = ["ChatGPT web trả lời trống."]
+                say(f"AI Music Director: ChatGPT web trả lời trống (lần "
+                    f"{attempt_idx + 1}/{total_attempts}) — hỏi lại…")
+                continue
+        else:
+            try:
+                raw_output = _call_chat_completion(
+                    client,
+                    model=model,
+                    messages=[
+                        {"role": "system", "content": MUSIC_DIRECTOR_SYSTEM_PROMPT},
+                        {"role": "user", "content": user_msg},
+                    ],
+                )
+            except Exception as exc:
+                safe_err = _safe_api_error(exc)
+                last_errors = [f"Lỗi kết nối OpenAI API: {safe_err}"]
+                say(f"AI Music Director: lỗi gọi API (lần {attempt_idx + 1}/{total_attempts}): {safe_err}")
+                if attempt_idx + 1 >= total_attempts:
+                    break
+                continue
 
         last_raw_output = raw_output
         try:
