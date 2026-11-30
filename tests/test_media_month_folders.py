@@ -128,6 +128,37 @@ class OrganizeTests(unittest.TestCase):
         self.assertEqual([1], [m["id"] for m in out["skipped"]])
         self.assertTrue((self.media / "Dang Chay (#1)").is_dir())
 
+    def test_brief_access_denied_is_retried(self):
+        """Ngay sau batch, Defender/tool còn đọc file mới vài giây → Windows từ
+        chối đổi tên tạm thời. Phải thử lại chứ không bỏ qua cả project."""
+        import os
+        from backend import project_rename as PR
+        self._project(1, "Moi Xong", "single", self.media / "Moi Xong (#1)")
+        real, calls = os.rename, []
+
+        def flaky(a, b):
+            calls.append(1)
+            if len(calls) <= 2:
+                raise PermissionError(5, "Access is denied")
+            return real(a, b)
+        with patch.object(PR, "RENAME_RETRY_DELAYS", (0, 0, 0)), \
+                patch.object(PR.os, "rename", side_effect=flaky):
+            out = organize_media(self.s, media_root=self.media)
+        self.assertEqual([1], [m["id"] for m in out["moved"]])
+        self.assertEqual(3, len(calls))
+
+    @unittest.skipUnless(__import__("os").name == "nt", "khoá file kiểu Windows")
+    def test_file_really_open_is_named_in_reason(self):
+        from backend import project_rename as PR
+        self._project(1, "Dang Mo", "single", self.media / "Dang Mo (#1)")
+        held = open(self.media / "Dang Mo (#1)" / "suno_tracks" / "a.wav", "rb")
+        self.addCleanup(held.close)
+        with patch.object(PR, "RENAME_RETRY_DELAYS", (0,)):
+            out = organize_media(self.s, media_root=self.media)
+        self.assertEqual([], out["moved"])
+        self.assertIn("a.wav", out["skipped"][0]["reason"])
+        self.assertTrue((self.media / "Dang Mo (#1)").is_dir())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -388,3 +388,9 @@
 - **Sau:** «AI viết prompt» hỏi ChatGPT web, dùng model mạnh nhất và mức High. Bộ chọn hiểu cả menu kiểu mới. Thời gian chờ là 30 phút.
 - **Kiểm thử:** toàn bộ unittest của Cover Audio Tool đạt 157/157.
 - **Tồn đọng:** menu kiểu 2 chưa được chạy thật trên trình duyệt.
+
+## 2026-11-30 12:15 — Sắp xếp/đổi tên thư mục: thử lại khi Windows từ chối tạm thời (đồng bộ từ tool chính)
+- **Nguyên nhân:** file vừa tạo còn bị Defender hoặc tool đọc vài giây, gây Access denied.
+- **File đã đổi:** `backend/project_rename.py`, `tests/test_media_month_folders.py`. Bản cũ lưu ở `Trash/backup_organize_20261130/`.
+- **Sau:** thử lại khoảng 10 giây. Nếu vẫn kẹt thì báo đúng tên file đang mở.
+- **Kiểm thử:** toàn bộ unittest của Cover Audio Tool đạt 159/159.

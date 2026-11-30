@@ -107,6 +107,59 @@ def retitle_manifest(images_dir: Path, new_title: str) -> bool:
     return consistent
 
 
+RENAME_RETRY_DELAYS = (0.5, 1, 2, 3, 4)   # tổng ~10 giây
+
+
+def _rename_dir_retry(old_dir: Path, new_dir: Path, delays=None, sleep=None) -> None:
+    """os.rename nhưng thử lại vài lần khi Windows báo "Access denied" (2026-11-30).
+
+    Ngay sau khi tải/xử lý xong bài, Windows Defender / bộ lập chỉ mục / chính
+    tool thường còn đọc file mới vài giây → đổi tên thư mục bị từ chối tạm thời.
+    Lỗi khác (không tồn tại, trùng tên…) báo ngay, không chờ."""
+    import time
+    delays = RENAME_RETRY_DELAYS if delays is None else delays
+    sleep = sleep or time.sleep
+    for wait in (*delays, None):
+        try:
+            os.rename(old_dir, new_dir)
+            return
+        except PermissionError:
+            if wait is None:
+                raise
+            sleep(wait)
+
+
+def _locked_files(folder: Path, limit: int = 3) -> list[str]:
+    """Tên các file trong thư mục đang bị chương trình khác giữ (không cho xoá/
+    đổi tên) — để báo người dùng đóng đúng file. Chỉ Windows; lỗi → []."""
+    if os.name != "nt":
+        return []
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateFileW.restype = wintypes.HANDLE
+        k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                                    wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD,
+                                    wintypes.HANDLE]
+        invalid = wintypes.HANDLE(-1).value
+        found = []
+        for dirpath, _dirs, files in os.walk(folder):
+            for name in files:
+                p = os.path.join(dirpath, name)
+                # DELETE, chia sẻ đọc/ghi/xoá, OPEN_EXISTING — chỉ mở thử, không sửa gì.
+                h = k32.CreateFileW(p, 0x00010000, 7, None, 3, 0, None)
+                if h in (None, invalid):
+                    found.append(os.path.relpath(p, folder))
+                    if len(found) >= limit:
+                        return found
+                else:
+                    k32.CloseHandle(h)
+        return found
+    except Exception:
+        return []
+
+
 def _relocate(session: Session, project: Project, old_dir: Path, new_dir: Path,
               apply, action: str) -> tuple[bool, int]:
     """Chuyển thư mục media old_dir → new_dir + thay đường dẫn trong DB + apply()
@@ -127,12 +180,15 @@ def _relocate(session: Session, project: Project, old_dir: Path, new_dir: Path,
         if old_dir.exists() and str(old_dir) != str(new_dir):
             new_dir.parent.mkdir(parents=True, exist_ok=True)
             try:
-                os.rename(old_dir, new_dir)
+                _rename_dir_retry(old_dir, new_dir)
             except OSError as e:
+                held = _locked_files(old_dir)
+                which = (" File đang bị giữ: " + ", ".join(held) + ".") if held else ""
                 raise RenameError(
                     "Không chuyển được thư mục media — có file của project đang "
-                    "được mở (VLC, trình xem ảnh, Explorer, OneDrive…). Đóng các "
-                    f"cửa sổ đó rồi thử lại. ({e})") from e
+                    "được mở (VLC, trình xem ảnh, Explorer, OneDrive, phần mềm diệt "
+                    f"virus…).{which} Đóng các cửa sổ đó (hoặc đợi 1 phút) rồi thử "
+                    f"lại. ({e})") from e
             moved = True
         try:
             rows = _replace_paths_in_db(session, old_dir, new_dir) if moved else 0
