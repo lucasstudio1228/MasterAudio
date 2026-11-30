@@ -2434,6 +2434,69 @@ class SunoDriver:
             self._wait(500)
         self._log("Đã chọn định dạng: chỉ WAV (đã bỏ MP3).")
 
+    # ── Không để Suno phát nhạc ra loa khi tool tải bài (2026-11-30) ──
+    # Bộ tải asset phải kích player để Suno cấp quyền tải → trước đây bài phát
+    # thành tiếng và chạy mãi sau khi tải xong. Chạy TRONG mọi trang của tab tool:
+    # khi cờ sessionStorage bật, mọi lệnh play() của <audio>/<video> đều bị tắt
+    # tiếng. Cờ chỉ bật trong lúc tải nên người dùng tự nghe vẫn bình thường.
+    _MUTE_FLAG = "__coverMutePlayer"
+    _MUTE_INIT_JS = r"""(() => {
+      const FLAG = "__coverMutePlayer";
+      const on = () => { try { return sessionStorage.getItem(FLAG) === "1"; } catch (e) { return false; } };
+      const P = HTMLMediaElement.prototype;
+      if (P.__coverMuteHooked) return;
+      P.__coverMuteHooked = true;
+      const orig = P.play;
+      P.play = function (...args) {
+        if (on()) { try { this.muted = true; } catch (e) {} }
+        return orig.apply(this, args);
+      };
+      document.addEventListener("volumechange", (ev) => {
+        const m = ev.target;
+        if (on() && m && m.muted === false) { try { m.muted = true; } catch (e) {} }
+      }, true);
+    })();"""
+    _STOP_MEDIA_JS = r"""(mute) => {
+      try { mute ? sessionStorage.setItem("__coverMutePlayer", "1")
+                 : sessionStorage.removeItem("__coverMutePlayer"); } catch (e) {}
+      let paused = 0;
+      for (const m of document.querySelectorAll("audio, video")) {
+        try { if (mute) m.muted = true; else if (!m.paused) { m.pause(); paused++; } } catch (e) {}
+      }
+      return paused;
+    }"""
+    _PAUSE_BUTTON_SEL = ("button[aria-label='Pause'], button[aria-label='Pause song'], "
+                         "button[title='Pause']")
+
+    def mute_player(self) -> None:
+        """Tắt tiếng player Suno trước khi tải (trang hiện tại + mọi trang sau)."""
+        try:
+            ctx = self.page.context
+            if getattr(self, "_mute_hooked_ctx", None) is not ctx:
+                ctx.add_init_script(script=self._MUTE_INIT_JS)
+                self._mute_hooked_ctx = ctx
+            self.page.evaluate("() => { " + self._MUTE_INIT_JS + " }")
+            self.page.evaluate(self._STOP_MEDIA_JS, True)
+        except Exception:
+            pass
+
+    def stop_player(self) -> None:
+        """Dừng hẳn bài đang phát sau khi tải xong. CHỈ bấm nút khi Suno đang
+        hiện «Pause» (tức là đang phát) — không bao giờ bấm Play."""
+        try:
+            self.page.evaluate(self._STOP_MEDIA_JS, False)
+        except Exception:
+            return
+        try:
+            self._wait(300)
+            btn = self.page.locator(self._PAUSE_BUTTON_SEL)
+            for i in range(min(btn.count(), 3)):
+                b = btn.nth(i)
+                if b.is_visible():
+                    b.click(timeout=2000)
+        except Exception:
+            pass
+
     def close_extra_tabs(self) -> None:
         """Đóng mọi tab trừ self.page. Mỗi bài để lại 1 tab /studio + 1 tab
         'Go to Song' — tích 15 bài là ~30 tab Studio nặng, dễ làm trình duyệt sập."""

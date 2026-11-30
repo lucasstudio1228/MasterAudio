@@ -394,3 +394,9 @@
 - **File đã đổi:** `backend/project_rename.py`, `tests/test_media_month_folders.py`. Bản cũ lưu ở `Trash/backup_organize_20261130/`.
 - **Sau:** thử lại khoảng 10 giây. Nếu vẫn kẹt thì báo đúng tên file đang mở.
 - **Kiểm thử:** toàn bộ unittest của Cover Audio Tool đạt 159/159.
+
+## 2026-11-30 14:30 — Tải bản cover xong, Suno không còn phát nhạc (đồng bộ từ tool chính)
+- **File đã đổi:** `backend/video/suno_driver.py` (thêm `mute_player`/`stop_player`), `backend/cover/suno_jobs.py` (tắt tiếng trước khi tải, dừng sau khi tải), `tests/test_suno_cover.py` (file mới, chép từ tool chính). Bản cũ lưu ở `Trash/backup_noplay_20261130/`.
+- **Trước:** tải xong, trang Suno phát nhạc mãi.
+- **Sau:** lúc tải thì tắt tiếng, tải xong thì dừng hẳn. Trình duyệt vẫn giữ mở cho bài tiếp theo.
+- **Kiểm thử:** toàn bộ unittest của Cover Audio Tool đạt 229/229.

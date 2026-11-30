@@ -1356,6 +1356,16 @@ def _looks_rejected(text: str) -> bool:
     return bool(REJECT_RE.search(text or "")) and not TERMS_RE.search(text or "")
 
 
+def _call_quiet(drv, name: str) -> None:
+    """Gọi drv.<name>() nếu có; lỗi (browser đã đóng…) thì bỏ qua."""
+    fn = getattr(drv, name, None)
+    if callable(fn):
+        try:
+            fn()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def _download_all(drv, song_ids: list[str], out_dir: Path, title: str,
                   log, reopen_driver=None) -> list[Path]:
     """Tải WAV của từng ID vừa Create bằng rights của player Suno.
@@ -1444,6 +1454,9 @@ def _download_all(drv, song_ids: list[str], out_dir: Path, title: str,
             try:
                 direct = getattr(drv, "download_asset_wav", None)
                 if callable(direct):
+                    # Bộ tải phải kích player Suno để lấy quyền tải → tắt tiếng
+                    # trước, dừng hẳn ở finally (không để nhạc chạy mãi).
+                    _call_quiet(drv, "mute_player")
                     downloaded = direct(song_id, dest)
                     path = Path(downloaded.get("path", dest)
                                 if isinstance(downloaded, dict) else downloaded)
@@ -1498,6 +1511,7 @@ def _download_all(drv, song_ids: list[str], out_dir: Path, title: str,
                 # Đây chỉ là bước dọn tab. Cốc Cốc có thể đã tự đóng ngay sau
                 # khi route tải WAV hoàn tất; không để lỗi cleanup che mất file
                 # vừa tải hợp lệ và chặn cơ chế mở lại browser bên dưới.
+                _call_quiet(drv, "stop_player")
                 try:
                     drv.close_extra_tabs()
                 except Exception:
