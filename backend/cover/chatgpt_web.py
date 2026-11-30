@@ -102,11 +102,28 @@ _MODEL_BUTTON = [
     'button[aria-label*="mô hình" i][aria-haspopup="menu"]',
     '[data-testid="model-switcher-dropdown-button"]',
 ]
+# Menu kiểu 1: model là menuitemradio (aria-checked). Kiểu 2 («Select model»:
+# Default, GPT-6.2 Astra, GPT-6.2 Sol…, dấu ✓): option / menuitem chữ «GPT-…».
 _MENU_JS = r"""() => {
-  const radios = Array.from(document.querySelectorAll('[role="menuitemradio"]'))
-    .filter(e => e.offsetParent)
-    .map(e => ({t: (e.innerText || '').trim().replace(/\s*\n\s*/g, ' | '),
-                on: e.getAttribute('aria-checked') === 'true'}));
+  const vis = e => !!(e.offsetParent || e.getClientRects().length);
+  let els = Array.from(document.querySelectorAll('[role="menuitemradio"], [role="option"]'))
+    .filter(vis);
+  if (!els.length) {
+    els = Array.from(document.querySelectorAll(
+        '[role="menu"] [role="menuitem"], [role="dialog"] [role="menuitem"], ' +
+        '[data-radix-popper-content-wrapper] [role="menuitem"], [popover] [role="menuitem"]'))
+      .filter(e => vis(e) && /^\s*(gpt|o\d|default|mặc định)/i.test(e.innerText || ''));
+  }
+  document.querySelectorAll('[data-cover-model-item]')
+    .forEach(e => e.removeAttribute('data-cover-model-item'));
+  const radios = els.map((e, i) => {
+    e.setAttribute('data-cover-model-item', String(i));
+    const txt = (e.innerText || '').trim();
+    const on = e.getAttribute('aria-checked') === 'true'
+      || e.getAttribute('aria-selected') === 'true'
+      || e.getAttribute('data-state') === 'checked' || /[✓✔]/.test(txt);
+    return {t: txt.replace(/[✓✔]/g, '').trim().replace(/\s*\n\s*/g, ' | '), on};
+  });
   const sl = document.querySelector('[role="slider"]');
   return {radios,
           slider: sl ? {now: +(sl.getAttribute('aria-valuenow') || 0),
@@ -207,6 +224,20 @@ def build_prompt(system: str, user: str) -> str:
     )
 
 
+def build_plain_prompt(system: str, user: str) -> str:
+    """Như build_prompt nhưng câu trả lời là CHỮ THƯỜNG (vd bản dịch)."""
+    return (
+        "### VAI TRÒ VÀ LUẬT (bắt buộc tuân thủ)\n" + (system or "").strip()
+        + "\n\n### DỮ LIỆU / YÊU CẦU\n" + (user or "").strip()
+        + "\n\n### CÁCH TRẢ LỜI\nChỉ trả về đúng kết quả cuối cùng. Không hỏi lại, "
+        "không giải thích, không chào, không bọc trong khối code."
+    )
+
+
+_FATAL_HINTS = ("Chưa đăng nhập ChatGPT", "ChatGPT đang yêu cầu xác minh",
+                "Không mở được trình duyệt ChatGPT")
+
+
 class ChatGPTWebSession:
     """Phiên ChatGPT web dùng lại cho nhiều câu hỏi (vd Music Director + các lượt
     tự sửa). Dùng `with ChatGPTWebSession(log) as web: web.ask(...)`."""
@@ -224,6 +255,7 @@ class ChatGPTWebSession:
         self._last_ping = 0.0
         self._cancel_fn = None
         self.model_name = ""            # model ChatGPT đã chọn (để ghi log)
+        self._fatal: Optional[str] = None  # lỗi đăng nhập/xác minh → không chờ lại lần nữa
         self._model_ok = False
 
     # ── vòng đời ──
@@ -288,6 +320,8 @@ class ChatGPTWebSession:
             raise ChatGPTWebError("ChatGPT web đang bị chặn (chế độ test).")
         if not (text or "").strip():
             raise ChatGPTWebError("Câu hỏi gửi ChatGPT trống.")
+        if self._fatal:
+            raise ChatGPTWebError(self._fatal)
         try:
             from backend.video.browser_base import _cancel_local
             self._cancel_fn = getattr(_cancel_local, "fn", None)
@@ -304,7 +338,9 @@ class ChatGPTWebSession:
         BB.set_cancel_check(self._cancel_fn)
         try:
             return self._ask(text)
-        except ChatGPTWebError:
+        except ChatGPTWebError as e:
+            if any(h in str(e) for h in _FATAL_HINTS):
+                self._fatal = str(e)        # các câu sau trong phiên báo lỗi ngay
             raise
         except BB.OperationCancelled:
             raise
@@ -414,7 +450,7 @@ class ChatGPTWebSession:
             if idx is not None:
                 self.model_name = radios[idx]["t"].split(" | ")[0]
                 if not radios[idx].get("on"):
-                    page.locator('[role="menuitemradio"]:visible').nth(idx).click()
+                    page.locator(f'[data-cover-model-item="{idx}"]').first.click()
                     wait_ms(page, 1200)
                     st = open_menu()
             sl = st.get("slider")
@@ -430,9 +466,11 @@ class ChatGPTWebSession:
                 level = (btn.inner_text() or "").strip().splitlines()[0]
             except Exception:
                 level = ""
-            at_max = not sl or sl.get("now", 0) >= sl.get("max", 0)
+            at_max = bool(sl) and sl.get("now", 0) >= sl.get("max", 0)
+            note = ("" if at_max else " (⚠️ không thấy thanh chỉnh mức suy nghĩ)" if not sl
+                    else " (⚠️ chưa lên mức cao nhất)")
             self._log(f"ChatGPT web: model {self.model_name or '?'} · suy nghĩ "
-                      f"{level or '?'}{'' if at_max else ' (⚠️ chưa lên mức cao nhất)'}")
+                      f"{level or '?'}{note}")
             self._model_ok = bool(idx is not None and at_max)
         except Exception as e:
             first = str(e).splitlines()[0][:150] if str(e) else type(e).__name__
@@ -521,3 +559,98 @@ def ask_once(text: str, log: Callable[[str], None] | None = None) -> str:
     """Hỏi 1 câu rồi đóng cửa sổ."""
     with ChatGPTWebSession(log) as web:
         return web.ask(text)
+
+
+# ── Bộ hỏi «giống API OpenAI» chạy bằng ChatGPT web ──
+# Các module cũ (viết Styles Suno, dịch, phân loại kênh…) gọi
+# `client.chat.completions.create(messages=…)`. Truyền `WebApiConfig(phiên)`
+# thay cho cấu hình API key → `openai_client()` trả bộ hỏi web dưới đây, phần
+# luật / kiểm tra / viết lại của từng module giữ nguyên.
+
+def _strip_fence(text: str) -> str:
+    t = (text or "").strip()
+    m = re.match(r"^```[\w-]*\s*\n(.*?)\n?```$", t, re.S)
+    return m.group(1).strip() if m else t
+
+
+def _json_part(text: str) -> str:
+    t = _strip_fence(text)
+    if t.startswith("{") or t.startswith("["):
+        return t
+    a, b = t.find("{"), t.rfind("}")
+    return t[a:b + 1] if 0 <= a < b else t
+
+
+class _Msg:
+    def __init__(self, content: str):
+        self.content = content
+
+
+class _Choice:
+    def __init__(self, content: str):
+        self.message = _Msg(content)
+
+
+class _Resp:
+    def __init__(self, content: str):
+        self.choices = [_Choice(content)]
+
+
+class WebChatClient:
+    """Thay `OpenAI(...)`: chỉ hỗ trợ `chat.completions.create(messages=…)`."""
+
+    def __init__(self, session: "ChatGPTWebSession"):
+        self.session = session
+        self.chat = self
+        self.completions = self
+
+    def create(self, messages=None, response_format=None, **_ignored) -> _Resp:
+        msgs = list(messages or [])
+        system = "\n\n".join(str(m.get("content") or "") for m in msgs
+                             if m.get("role") == "system").strip()
+        turns = [m for m in msgs if m.get("role") != "system"]
+        if len(turns) <= 1:
+            user = str(turns[0].get("content") or "") if turns else ""
+        else:                       # lượt «sửa lại»: kể lại cuộc trao đổi trước
+            parts = []
+            for m in turns:
+                who = "BẠN ĐÃ TRẢ LỜI" if m.get("role") == "assistant" else "NGƯỜI DÙNG"
+                parts.append(f"[{who}]\n{m.get('content') or ''}")
+            user = "\n\n".join(parts)
+        want_json = isinstance(response_format, dict) and "json" in str(
+            response_format.get("type") or "")
+        if want_json:
+            return _Resp(_json_part(self.session.ask(build_prompt(system, user))))
+        return _Resp(_strip_fence(self.session.ask(build_plain_prompt(system, user))))
+
+
+class WebApiConfig:
+    """Đứng thay cấu hình API key: các chỗ kiểm «có key chưa» vẫn qua, nhưng
+    câu hỏi đi qua ChatGPT web (model mạnh nhất, suy nghĩ High)."""
+    api_key = "chatgpt-web"         # KHÔNG phải key thật — chỉ để qua bước kiểm tra
+    model = MODEL_TAG
+    base_url = None
+
+    def __init__(self, session: Optional["ChatGPTWebSession"] = None,
+                 log: Callable[[str], None] | None = None):
+        self.session = session or ChatGPTWebSession(log)
+
+    def to_client_kwargs(self) -> dict:
+        return {}
+
+    def close(self) -> None:
+        self.session.close()
+
+    def __enter__(self) -> "WebApiConfig":
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self.close()
+
+
+def openai_client(api_config):
+    """Bộ hỏi cho `api_config`: WebApiConfig → ChatGPT web; còn lại → OpenAI API."""
+    if isinstance(api_config, WebApiConfig):
+        return WebChatClient(api_config.session)
+    from openai import OpenAI
+    return OpenAI(**api_config.to_client_kwargs())

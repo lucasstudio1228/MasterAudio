@@ -182,13 +182,14 @@ def prepare_batch_prompts(project: Project, cfg: dict, log=None) -> dict:
     if not cfg.get("prompt_plan"):
         styles = cfg["styles"]
         if not cfg.get("styles_supplied"):
-            from backend.core_bridge import get_api_config_from_db
-            from backend.database import DB_PATH
-            result = generate_suno_styles(json.dumps(context, ensure_ascii=False),
-                         get_api_config_from_db(str(DB_PATH)), log=log,
-                         project_title=project.name, creative_brief=brief["music"])
+            # 2026-11-30: ChatGPT WEB (model mạnh nhất, suy nghĩ High) thay API key.
+            from backend.cover.chatgpt_web import WebApiConfig
+            with WebApiConfig(log=log) as web_cfg:
+                result = generate_suno_styles(json.dumps(context, ensure_ascii=False),
+                             web_cfg, log=log,
+                             project_title=project.name, creative_brief=brief["music"])
             if not result:
-                raise ValueError("Chưa viết được Styles từ hồ sơ project. Kiểm tra API hoặc "
+                raise ValueError("Chưa viết được Styles từ hồ sơ project. Kiểm tra cửa sổ ChatGPT web hoặc "
                                  "nhập Styles đã duyệt; không chạy preset thay thế ý tưởng.")
             styles, cfg["exclusions"] = result["styles"], result["exclusions"]
         cfg["styles"] = compose_project_styles(styles, brief["music"])

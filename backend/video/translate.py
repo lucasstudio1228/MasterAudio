@@ -157,8 +157,8 @@ def _translate_one(text: str, api_config, log=None) -> str:
         raise TranslationError("Chưa cấu hình API key — không dịch được ý tưởng sang "
                                "tiếng Anh. Vào ⚙️ Settings để nhập API key.")
     try:
-        from openai import OpenAI
-        client = OpenAI(**api_config.to_client_kwargs())
+        from backend.cover.chatgpt_web import openai_client
+        client = openai_client(api_config)               # WebApiConfig → ChatGPT web
     except Exception as e:                               # pragma: no cover
         raise TranslationError(f"Không khởi tạo được client AI để dịch ({e}).") from e
     model = api_config.model
@@ -175,6 +175,8 @@ def _translate_one(text: str, api_config, log=None) -> str:
             out = (resp.choices[0].message.content or "").strip().strip('"').strip()
         except Exception as e:
             last = f"{type(e).__name__}: {e}"
+            if type(e).__name__ == "ChatGPTWebError":
+                break                   # web không dùng được — thử lại cũng vậy
             continue
         if not out:
             last = "AI trả rỗng"

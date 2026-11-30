@@ -78,11 +78,11 @@ def classify_channel(title: str, idea: str, styles: str,
     used_ai = False
     if api_config and getattr(api_config, "api_key", None):
         try:
-            from openai import OpenAI
+            from backend.cover.chatgpt_web import openai_client
             model = api_config.model
             if not model or model.lower().startswith("claude"):
                 model = _FALLBACK_MODEL
-            client = OpenAI(**api_config.to_client_kwargs())
+            client = openai_client(api_config)       # WebApiConfig → ChatGPT web
             lines = []
             for i, mp in enumerate(mappings):
                 lines.append(

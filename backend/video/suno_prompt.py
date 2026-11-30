@@ -472,18 +472,15 @@ def generate_suno_styles(idea: str, api_config, log=None,
         _log("Chưa cấu hình OPENAI_API_KEY — không gọi AI.")
         return None
 
-    try:
-        from openai import OpenAI
-    except Exception as e:  # pragma: no cover
-        _log(f"Không import được openai ({e}).")
-        return None
+    # api_config = WebApiConfig → hỏi ChatGPT web (2026-11-30); còn lại → API.
+    from backend.cover.chatgpt_web import openai_client
 
     model = api_config.model
     if not model or model.lower().startswith("claude"):
         model = _FALLBACK_MODEL
 
     try:
-        client = OpenAI(**api_config.to_client_kwargs())
+        client = openai_client(api_config)
     except Exception as e:
         _log(f"Không khởi tạo được client OpenAI ({type(e).__name__}: {e}).")
         return None
@@ -526,12 +523,14 @@ def generate_suno_styles(idea: str, api_config, log=None,
                 response_format={"type": "json_object"}, messages=messages)
             content = resp.choices[0].message.content or ""
         except Exception as e:
-            _log(f"[{attempt}/3] Gọi OpenAI thất bại ({type(e).__name__}: {e}).")
+            _log(f"[{attempt}/3] Gọi AI thất bại ({type(e).__name__}: {e}).")
+            if type(e).__name__ == "ChatGPTWebError":
+                return None             # web không dùng được — thử lại cũng vậy
             continue
         try:
             got = json.loads(content)
         except Exception:
-            _log(f"[{attempt}/3] OpenAI trả về không phải JSON hợp lệ.")
+            _log(f"[{attempt}/3] AI trả về không phải JSON hợp lệ.")
             continue
         if not isinstance(got, dict):
             continue

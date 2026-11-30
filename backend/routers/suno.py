@@ -139,13 +139,23 @@ def suno_generate_styles(project_id: int, body: GenStylesBody,
     Đồng thời PHÂN LOẠI project vào đúng kênh YouTube đã cấu hình (bám sát
     settings), lưu project.instrument/music_style, và BẬT auto_video +
     auto_upload để luồng chạy tự động tới bước lưu nháp YouTube."""
+    # 2026-11-30: hỏi qua ChatGPT WEB (cửa sổ riêng của tool, model mạnh nhất,
+    # suy nghĩ High) thay cho API OpenAI bằng key. Cửa sổ chỉ mở khi thật sự hỏi.
+    import logging
+    from backend.cover.chatgpt_web import WebApiConfig
+    _logger = logging.getLogger(__name__)
+    with WebApiConfig(log=lambda m: _logger.info("ChatGPT web: %s", m)) as web_cfg:
+        return _generate_styles_with(project_id, body, db, web_cfg)
+
+
+def _generate_styles_with(project_id: int, body: GenStylesBody, db: Session, api_config):
     project = _project_or_404(db, project_id)
     idea = (body.idea or "").strip()
     # Prompt 100% tiếng Anh ⇒ ý tưởng được dịch trước khi lưu/dùng
     # (dịch lỗi → giữ bản gốc; generate_suno_styles vẫn tự dịch lại).
     from backend.video.translate import needs_translation, to_english_or_none
     if needs_translation(idea):
-        idea = to_english_or_none(idea) or idea
+        idea = to_english_or_none(idea, api_config) or idea
 
     # Lưu ý tưởng vào project (textbox nhớ giữa các phiên) — giống video_idea.
     if body.save:
@@ -153,8 +163,6 @@ def suno_generate_styles(project_id: int, body: GenStylesBody,
         db.add(project)
         db.commit()
 
-    from backend.database import DB_PATH
-    from backend.core_bridge import get_api_config_from_db
     from backend.video.suno_prompt import generate_suno_styles
 
     title = (project.name or "").strip()
@@ -165,7 +173,6 @@ def suno_generate_styles(project_id: int, body: GenStylesBody,
     context["music_idea"] = idea
     context["music_styles"] = ""
     brief = project_brief(project_id, title, json.dumps(context, ensure_ascii=False))
-    api_config = get_api_config_from_db(str(DB_PATH))
 
     # AI đoán nhạc cụ/không khí từ Project Title + ý tưởng. Chạy khi có ít nhất
     # một trong hai (thường luôn có Project Title).
@@ -175,8 +182,11 @@ def suno_generate_styles(project_id: int, body: GenStylesBody,
                                       project_title=title, creative_brief=brief["music"])
 
     if result is None:
-        raise HTTPException(422, "AI chưa viết được Styles đúng hồ sơ project. "
-                            "Kiểm tra API/model hoặc rút gọn ý tưởng; không thay bằng preset khác nội dung.")
+        why = getattr(getattr(api_config, "session", None), "_fatal", None)
+        raise HTTPException(422, (f"{why}" if why else
+                                  "AI (ChatGPT web) chưa viết được Styles đúng hồ sơ project. "
+                                  "Kiểm tra cửa sổ ChatGPT của tool (đã đăng nhập chưa) hoặc "
+                                  "rút gọn ý tưởng; không thay bằng preset khác nội dung."))
     else:
         styles = result["styles"]
         exclusions = result["exclusions"]

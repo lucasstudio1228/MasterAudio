@@ -374,3 +374,17 @@
 - **Sau:** cả ba hỏi ChatGPT web trong cửa sổ riêng của tool. Mỗi lần tool tự chọn model mạnh nhất và mức suy nghĩ High. Nếu web không dùng được, AI Music Director dùng bộ dựng cục bộ.
 - **Kiểm thử:** toàn bộ unittest của Cover Audio Tool đạt 147/147.
 - **Tồn đọng:** «AI viết prompt» (`video/suno_prompt.py`) vẫn dùng API key.
+
+## 2026-11-30 11:57 — «AI viết prompt» Suno chuyển sang ChatGPT web (đồng bộ từ tool chính)
+- **Yêu cầu:** "Có, chuyển nốt", kèm ảnh menu model kiểu Astra/Sol/Terra/Luna.
+- **File đã đổi** (chép từ tool chính, bản cũ lưu ở `Trash/backup_web_prompt_20261130/`):
+  - `backend/cover/chatgpt_web.py`
+  - `backend/video/suno_prompt.py`, `translate.py`, `channel_match.py`, `suno_service.py`
+  - `backend/routers/suno.py`
+  - `frontend/src/api/suno.ts`
+  - `tests/test_music_director.py`
+  - `tests/test_chatgpt_web_client.py` (file mới)
+- **Trước:** «AI viết prompt» dùng API key.
+- **Sau:** «AI viết prompt» hỏi ChatGPT web, dùng model mạnh nhất và mức High. Bộ chọn hiểu cả menu kiểu mới. Thời gian chờ là 30 phút.
+- **Kiểm thử:** toàn bộ unittest của Cover Audio Tool đạt 157/157.
+- **Tồn đọng:** menu kiểu 2 chưa được chạy thật trên trình duyệt.

@@ -68,12 +68,13 @@ export const useSunoCloseBrowser = (pid: number) =>
   useSunoPost(pid, "close-browser");
 
 /** /generate-styles: AI viết Styles (+ Exclude) từ ý tưởng — LUÔN không lời,
- * KHÔNG mở trình duyệt, KHÔNG tiêu credit Suno (chỉ gọi LLM). */
+ * KHÔNG tiêu credit Suno. Hỏi qua ChatGPT WEB (model mạnh nhất, suy nghĩ High —
+ * 2026-11-30) nên có thể mất vài phút → chờ tối đa 30 phút. */
 export function useSunoGenerateStyles(projectId: number) {
   const qc = useQueryClient();
   return useMutation<SunoGenerateStylesResponse, unknown, SunoGenerateStylesBody>({
     mutationFn: async (body) =>
-      (await api.post(`${base(projectId)}/generate-styles`, body)).data,
+      (await api.post(`${base(projectId)}/generate-styles`, body, { timeout: 1_800_000 })).data,
     onSuccess: () =>
       qc.invalidateQueries({ queryKey: ["project", projectId] }),
   });

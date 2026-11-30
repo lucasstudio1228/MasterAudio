@@ -1086,20 +1086,18 @@ class _FakeModelMenuPage:
             def __init__(self_inner, sel):
                 self_inner.sel = sel
 
-            def nth(self_inner, i):
-                outer = self_inner
-
-                class _Item:
-                    def click(self_item):
-                        assert "menuitemradio" in outer.sel and page.open
-                        page.checked = i
-                        page.clicked_models.append(page.models[i])
-                        page.open = False          # chọn model là menu đóng lại
-                return _Item()
-
             @property
             def first(self_inner):
                 return self_inner
+
+            def click(self_inner):
+                import re as _re
+                m = _re.search(r'data-cover-model-item="(\d+)"', self_inner.sel)
+                assert m and page.open, self_inner.sel
+                i = int(m.group(1))
+                page.checked = i
+                page.clicked_models.append(page.models[i])
+                page.open = False                  # chọn model là menu đóng lại
 
             def focus(self_inner):
                 assert "slider" in self_inner.sel and page.open
@@ -1139,6 +1137,11 @@ class ChatGPTWebModelTests(unittest.TestCase):
         self.assertGreater(model_score("GPT-6.2 Pro"), model_score("GPT-6.2"))
         self.assertGreater(model_score("GPT-6.2 Thinking"), model_score("GPT-6.2"))
         self.assertIsNone(pick_strongest([]))
+        # Menu kiểu «Select model» (ảnh người dùng 2026-11-30): Default đứng đầu,
+        # nhiều bản cùng số → lấy bản số cao nhất đứng TRƯỚC (Astra).
+        menu2 = ["Default | Recommended set of models", "GPT-6.2 Astra", "GPT-6.2 Sol",
+                 "GPT-6.1 Sol", "GPT-6.1 Terra", "GPT-6 Astra", "GPT-6 Sol", "GPT-6 Luna"]
+        self.assertEqual(1, pick_strongest(menu2))
 
     def _run(self, page):
         from backend.cover import chatgpt_web as W
