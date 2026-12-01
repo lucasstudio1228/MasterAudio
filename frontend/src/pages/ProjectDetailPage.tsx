@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import AppShell from '../components/layout/AppShell';
 import TrackList from '../components/tracks/TrackList';
@@ -19,6 +20,7 @@ import WorkflowStatusBar from '../components/shared/WorkflowStatusBar';
 import { useStemPlayer } from '../hooks/useStemPlayer';
 import { useProject, useUpdateProject } from '../api/projects';
 import { useTracks, useDeleteTrack, useReorderTracks } from '../api/tracks';
+import { useGlobalTasks } from '../api/tasks';
 import { useMixes, useCreateMix, useDeleteMix } from '../api/mixes';
 import type { Mix, MixCreate } from '../types';
 
@@ -69,6 +71,17 @@ export default function ProjectDetailPage() {
   useEffect(() => {
     if (isSingle && tab === 'audio') setTab('lyrics');
   }, [isSingle, tab]);
+  // Danh sách bài tab Mix nạp một lần ở cấp trang → bài Suno vừa nhập (tab ②)
+  // không hiện. Làm mới khi mở tab Mix và khi một tác vụ của project xong.
+  const qc = useQueryClient();
+  const { data: globalTasks } = useGlobalTasks();
+  const finishedSig = (globalTasks?.recent ?? [])
+    .filter((t) => t.project_id === projectId && t.status === 'completed')
+    .map((t) => t.id).join('|');
+  useEffect(() => {
+    qc.invalidateQueries({ queryKey: ['tracks', projectId] });
+    qc.invalidateQueries({ queryKey: ['cover-songs', projectId] });
+  }, [qc, projectId, tab, finishedSig]);
   const [editing, setEditing] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [activeMixId, setActiveMixId] = useState<number | null>(null);

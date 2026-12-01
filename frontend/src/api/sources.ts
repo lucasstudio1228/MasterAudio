@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, API_BASE } from './client';
 
@@ -135,7 +136,8 @@ export const masterAudioUrl = (trackId: number, v = '') =>
   `${API_BASE}${base}/covers/${trackId}/master/audio${v ? `?v=${encodeURIComponent(v)}` : ''}`;
 
 export function useSources(projectId: number) {
-  return useQuery<{
+  const qc = useQueryClient();
+  const query = useQuery<{
     items: SourceSong[]; worker: NctWorker; suno_worker?: SunoWorker; folder: string; qc_running?: boolean;
     master_running?: boolean;
   }>({
@@ -149,6 +151,15 @@ export function useSources(projectId: number) {
       return d?.items?.some((s) => s.covers.some((c) => c.qc?.status === 'pending')) ? 4000 : false;
     },
   });
+  // Có bản cover mới nhập / bị xoá → danh sách tab Mix và tab ③ làm mới theo.
+  const coverSig = query.data?.items.flatMap((s) => s.covers.map((c) => c.track_id))
+    .sort((a, b) => a - b).join(',');
+  useEffect(() => {
+    if (coverSig === undefined) return;
+    qc.invalidateQueries({ queryKey: ['tracks', projectId] });
+    qc.invalidateQueries({ queryKey: ['cover-songs', projectId] });
+  }, [qc, projectId, coverSig]);
+  return query;
 }
 
 function useInvalidate(projectId: number) {
