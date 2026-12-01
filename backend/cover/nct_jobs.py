@@ -57,11 +57,21 @@ def cover_dir(project_id: int, project_name: str | None) -> Path:
     return vconfig.project_dir(project_id, project_name) / COVER_STEM
 
 
+def source_tempo_factor(src: SourceSong) -> float:
+    """Dùng mức đã xuất cho bài này hoặc 4.5× nếu chưa từng xuất."""
+    if src.tempo_file_path:
+        try:
+            return tempo.normalize_factor(src.tempo_factor)
+        except tempo.TempoError:
+            pass
+    return AUTO_TEMPO_FACTOR
+
+
 def _ensure_tempo_export(source_id: int, log=None) -> Path | None:
-    """Đảm bảo bài vừa tải có WAV 4.5× sẵn cho tab Suno Cover.
+    """Đảm bảo bài vừa tải có WAV tempo sẵn cho tab Suno Cover.
 
     Chỉ chuẩn bị đầu vào; tuyệt đối không tự bấm Create trên Suno. Hàm an toàn
-    gọi lại khi resume và không encode lại nếu file đúng 4.5× còn tồn tại.
+    gọi lại khi resume và không encode lại nếu file đúng mức đã chọn còn tồn tại.
     """
     with Session(engine) as session:
         src = session.get(SourceSong, source_id)
@@ -70,18 +80,19 @@ def _ensure_tempo_export(source_id: int, log=None) -> Path | None:
                 or not src.file_path or not Path(src.file_path).is_file()):
             return None
         current = Path(src.tempo_file_path) if src.tempo_file_path else None
-        if (abs(float(src.tempo_factor or 1.0) - AUTO_TEMPO_FACTOR) < 0.0005
+        factor = source_tempo_factor(src)
+        if (abs(float(src.tempo_factor or 1.0) - factor) < 0.0005
                 and current is not None and current.is_file()):
             return current
         project = session.get(Project, src.project_id)
         if log:
-            log(f"đang tự động xuất WAV tempo {AUTO_TEMPO_FACTOR:g}×…")
+            log(f"đang tự động xuất WAV tempo {factor:g}×…")
         exported = tempo.export_file(
             Path(src.file_path), src.id, src.project_id,
             project.name if project else None, src.title, src.artist, src.query,
-            AUTO_TEMPO_FACTOR)
+            factor)
         old = current
-        src.tempo_factor = AUTO_TEMPO_FACTOR
+        src.tempo_factor = factor
         src.tempo_file_path = str(exported)
         # Derivative mới không được dùng lại ID Suno của derivative cũ.
         src.suno_song_ids = ""

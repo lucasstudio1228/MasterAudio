@@ -556,7 +556,7 @@ class TempoIn(BaseModel):
 @router.post("/{source_id}/tempo")
 def export_tempo(source_id: int, data: TempoIn,
                  session: Session = Depends(get_session)):
-    """Giữ cao độ, đổi tốc độ 0.2×–5× và xuất WAV trong folder project."""
+    """Giữ cao độ, đổi tốc độ 0.2×–6× và xuất WAV trong folder project."""
     src = _get_source(session, source_id)
     if nct_jobs.is_active(src.id):
         raise HTTPException(409, "Bài này đang được tải — đợi xong rồi chỉnh tempo.")

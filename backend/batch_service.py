@@ -616,10 +616,10 @@ def _cover_chain(batch_key: str, project_id: int, source_ids: list[int],
             if missing_files:
                 raise RuntimeError("Chưa tải đủ file bài gốc: " +
                                    "; ".join(missing_files[:5]))
-            auto_tempo = nct_jobs.AUTO_TEMPO_FACTOR
             if todo_sources:
-                say(f"Đã tải đủ bài gốc — đang xuất tempo {auto_tempo:g}×.")
+                say("Đã tải đủ bài gốc — đang chuẩn bị WAV tempo.")
             for src in todo_sources:
+                auto_tempo = nct_jobs.source_tempo_factor(src)
                 adjusted = Path(src.tempo_file_path) if src.tempo_file_path else None
                 if abs(float(src.tempo_factor or 1.0) - auto_tempo) >= 0.0005 or not adjusted or not adjusted.is_file():
                     exported = tempo.export_file(

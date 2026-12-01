@@ -14,7 +14,7 @@ from . import nct
 
 TEMPO_STEM = "da_chinh_tempo"
 MIN_FACTOR = 0.2                 # chậm tối đa 5 lần
-MAX_FACTOR = 5.0                 # nhanh tối đa 5 lần
+MAX_FACTOR = 6.0                 # nhanh tối đa 6 lần
 
 
 class TempoError(RuntimeError):

@@ -58,23 +58,20 @@ const SOURCE_LABEL: Record<string, string> = {
   nhaccuatui: 'NhacCuaTui', zingmp3: 'Zing MP3', ytmusic: 'YouTube Music', youtube: 'YouTube',
 };
 
-const clampTempo = (factor: number) => Math.min(5, Math.max(0.2, factor || 1));
-const sliderToTempo = (value: number) => Math.pow(5, value / 100);
-const tempoToSlider = (factor: number) => Math.log(clampTempo(factor)) / Math.log(5) * 100;
+const clampTempo = (factor: number) => Math.min(6, Math.max(0.2, factor || 1));
+const sliderToTempo = (value: number) => Math.pow(value < 0 ? 5 : 6, value / 100);
+const tempoToSlider = (factor: number) =>
+  Math.round(Math.log(clampTempo(factor)) / Math.log(factor < 1 ? 5 : 6) * 100);
 const DEFAULT_COVER_TEMPO = 4.5;
 
 function TempoControls({ projectId, source }: { projectId: number; source: SourceSong }) {
-  // Bài vừa tải chưa có bản tempo: đặt sẵn 4.5× nhưng vẫn chờ người dùng bấm
-  // Xuất. Dải thanh trượt tiếp tục giữ đúng 0.2×–5× như thiết kế ban đầu.
-  const initial = clampTempo(source.tempo_ready ? source.tempo_factor : DEFAULT_COVER_TEMPO);
+  const initial = clampTempo(source.tempo_factor !== 1 || source.tempo_ready
+    ? source.tempo_factor : DEFAULT_COVER_TEMPO);
   const [tempo, setTempo] = useState(initial);
   const [msg, setMsg] = useState<string | null>(null);
   const exp = useExportTempo(projectId);
 
-  useEffect(
-    () => setTempo(clampTempo(source.tempo_ready ? source.tempo_factor : DEFAULT_COVER_TEMPO)),
-    [source.id, source.tempo_factor, source.tempo_ready],
-  );
+  useEffect(() => setTempo(initial), [source.id, initial, source.tempo_ready]);
 
   const saved = source.tempo_ready && Math.abs(tempo - initial) < 0.005;
   const slower = tempo < 0.995;
@@ -95,6 +92,23 @@ function TempoControls({ projectId, source }: { projectId: number; source: Sourc
           <span className="text-xs text-green-300">✓ Đã xuất {source.tempo_file_name}</span>
         )}
       </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label="Mức tempo nhanh">
+        {[DEFAULT_COVER_TEMPO, 5, 6].map((factor) => (
+          <button
+            key={factor}
+            type="button"
+            className={`${btnSm} aria-pressed:ring-1 aria-pressed:ring-cyan-400`}
+            aria-pressed={tempo === factor}
+            disabled={exp.isPending}
+            onClick={() => {
+              setTempo(factor);
+              setMsg(null);
+            }}
+          >
+            {factor}×
+          </button>
+        ))}
+      </div>
       <div className="mt-2 grid grid-cols-[auto_minmax(10rem,1fr)_auto] items-center gap-2">
         <span className="text-[11px] text-gray-500">Chậm 5×</span>
         <input
@@ -104,14 +118,14 @@ function TempoControls({ projectId, source }: { projectId: number; source: Sourc
           step={1}
           value={tempoToSlider(tempo)}
           disabled={exp.isPending}
-          aria-label="Chỉnh tempo từ chậm 5 lần đến nhanh 5 lần"
+          aria-label="Chỉnh tempo từ chậm 5 lần đến nhanh 6 lần"
           className="h-1.5 w-full cursor-pointer accent-cyan-500 disabled:opacity-40"
           onChange={(e) => {
             setTempo(sliderToTempo(Number(e.target.value)));
             setMsg(null);
           }}
         />
-        <span className="text-[11px] text-gray-500">Nhanh 5×</span>
+        <span className="text-[11px] text-gray-500">Nhanh 6×</span>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button
@@ -141,7 +155,7 @@ function TempoControls({ projectId, source }: { projectId: number; source: Sourc
         {msg && <span className={`text-xs ${msg.startsWith('Đã') ? 'text-green-300' : 'text-red-300'}`}>{msg}</span>}
       </div>
       {source.tempo_ready && (
-        <audio controls preload="none" src={tempoAudioUrl(source.id)} className="mt-2 h-8 w-full" />
+        <audio key={source.tempo_file_name} controls preload="none" src={tempoAudioUrl(source.id)} className="mt-2 h-8 w-full" />
       )}
       {!source.tempo_ready && (
         <p className="mt-2 text-xs text-orange-300">

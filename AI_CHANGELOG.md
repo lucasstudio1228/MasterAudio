@@ -427,3 +427,13 @@
 - **Sau:** giọng gốc (AI đoán hoặc người dùng chọn ở tab ②) giữ nguyên trong DB. Gốc nam → giữ lời. Gốc nữ → hỏi ChatGPT web chỉ đổi xưng hô/từ chỉ giới (em↔anh, cô gái↔chàng trai…), kiểm tra cùng số dòng + số tiếng mỗi dòng + đổi ≤ 35% số tiếng; không đạt/lỗi → đổi «anh»↔«em» theo luật (giữ cụm «anh em»). Bản đã đổi đưa vào AI Music Director; `lyrics_text` gốc không bị sửa. Chữ ký cache có đánh dấu «female->male». Không áp cho bài song ca, bài chưa rõ giọng, hoặc chế độ bài mới lời AI.
 - **Kiểm thử:** test_music_director 36/36 OK; toàn bộ tool chính 1215 OK; Cover Audio Tool 238 OK.
 - **Tồn đọng:** khởi động lại tool khi không có job chạy.
+
+
+## 2026-12-01 11:11 +07:00 — Tự đồng bộ từ tool chính «Cover nhạc»
+
+- **Yêu cầu:** tự cập nhật tool tách ngoài sau mỗi lần sửa code tool chính.
+- **Nguyên nhân:** tool chính đổi 6 file nguồn.
+- **File đã đổi:** `backend/batch_service.py`, `backend/cover/nct_jobs.py`, `backend/cover/tempo.py`, `backend/routers/sources.py`, `frontend/src/components/cover/SourcePanel.tsx`. Bản cũ: `Trash/auto_sync_20261201_111101`.
+- **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
+- **Kiểm thử:** Ran 141 tests in 8.500s
+- **Tồn đọng:** không.
