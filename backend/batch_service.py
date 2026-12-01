@@ -622,10 +622,10 @@ def _cover_chain(batch_key: str, project_id: int, source_ids: list[int],
                 auto_tempo = nct_jobs.source_tempo_factor(src)
                 adjusted = Path(src.tempo_file_path) if src.tempo_file_path else None
                 if abs(float(src.tempo_factor or 1.0) - auto_tempo) >= 0.0005 or not adjusted or not adjusted.is_file():
-                    exported = tempo.export_file(
+                    exported, used_factor = tempo.export_automatic(
                         Path(src.file_path), src.id, project.id, project.name,
-                        src.title, src.artist, src.query, auto_tempo)
-                    src.tempo_factor = auto_tempo
+                        src.title, src.artist, src.query, auto_tempo, log=say)
+                    src.tempo_factor = used_factor
                     src.tempo_file_path = str(exported)
                     src.suno_song_ids = src.suno_editor_song_id = ""
                     session.add(src)

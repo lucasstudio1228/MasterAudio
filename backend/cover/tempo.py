@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Callable, TypeVar
 
 from backend.video import config as vconfig
 
@@ -15,10 +16,44 @@ from . import nct
 TEMPO_STEM = "da_chinh_tempo"
 MIN_FACTOR = 0.2                 # chậm tối đa 5 lần
 MAX_FACTOR = 6.0                 # nhanh tối đa 6 lần
+FALLBACK_FACTORS = (4.5, 5.0, 6.0)
+T = TypeVar("T")
 
 
 class TempoError(RuntimeError):
     pass
+
+
+class TempoRenderError(TempoError):
+    """FFmpeg đã chạy nhưng không xuất được WAV cho mức tempo hiện tại."""
+
+
+def with_fallback(factor: float, attempt: Callable[[float], T],
+                  retry_on: tuple[type[Exception], ...], log=None) -> T:
+    factor = normalize_factor(factor)
+    factors = (FALLBACK_FACTORS[FALLBACK_FACTORS.index(factor):]
+               if factor in FALLBACK_FACTORS else (factor,))
+    for index, current in enumerate(factors):
+        try:
+            return attempt(current)
+        except retry_on as exc:
+            if index + 1 == len(factors):
+                if log and len(factors) > 1:
+                    log(f"Đã thử tempo đến {current:g}×, vẫn lỗi: {exc}")
+                raise
+            if log:
+                log(f"Tempo {current:g}× lỗi: {exc} → thử {factors[index + 1]:g}×.")
+    raise AssertionError("Thiếu mức tempo để thử")
+
+
+def export_automatic(source: Path, source_id: int, project_id: int, project_name: str | None,
+                     title: str, artist: str, query: str, factor: float,
+                     log=None) -> tuple[Path, float]:
+    def render(current: float) -> tuple[Path, float]:
+        return export_file(source, source_id, project_id, project_name,
+                           title, artist, query, current), current
+
+    return with_fallback(factor, render, (TempoRenderError,), log)
 
 
 def normalize_factor(value: float) -> float:
@@ -81,7 +116,7 @@ def export_file(source: Path, source_id: int, project_id: int, project_name: str
         result = subprocess.run(cmd, **kwargs)
         if result.returncode != 0 or not temporary.is_file() or temporary.stat().st_size <= 44:
             detail = (result.stderr or result.stdout or "ffmpeg không tạo được file").strip()
-            raise TempoError(f"Xuất file chỉnh tempo thất bại: {detail[-500:]}")
+            raise TempoRenderError(f"Xuất file chỉnh tempo thất bại: {detail[-500:]}")
         temporary.replace(dest)
     finally:
         temporary.unlink(missing_ok=True)

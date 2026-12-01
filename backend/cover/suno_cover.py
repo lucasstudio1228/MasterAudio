@@ -175,6 +175,10 @@ class SunoCoverRejected(SunoError):
     """Suno từ chối dùng file bài gốc (nhận diện bản quyền) — xử lý tay."""
 
 
+class SunoTempoInputError(SunoUIChanged):
+    """Audio đầu vào chưa mở được trong Editor hoặc BPM đặt xong không khớp."""
+
+
 # Thông báo Suno từ chối bản ghi âm. Chỉ đọc toast/hộp thoại đang hiện.
 REJECT_RE = re.compile(
     r"copyright|protected (content|material|work|audio)|"
@@ -1062,8 +1066,11 @@ class CoverDriver(SunoDriver):
     def _ui_changed(self, msg: str, tag: str) -> SunoUIChanged:
         shot = self.save_debug(tag)
         seen = self._visible_controls()
-        return SunoUIChanged(msg + (f" Nút đang thấy: {seen}." if seen else "")
-                             + (f" (ảnh: {shot})" if shot else ""))
+        error_type = (SunoTempoInputError if tag in {
+            "no_open_in_editor", "no_open_in_editor_menu", "editor_loading_timeout",
+        } else SunoUIChanged)
+        return error_type(msg + (f" Nút đang thấy: {seen}." if seen else "")
+                          + (f" (ảnh: {shot})" if shot else ""))
 
     def _save_editor_probe(self) -> Optional[str]:
         """Lưu DOM gọn của 40% dưới Editor để cập nhật selector khi Suno đổi UI."""
@@ -2131,7 +2138,7 @@ class CoverDriver(SunoDriver):
                     f"Không bấm được nút chỉnh Tempo trong Editor: {exc}") from exc
             actual = int(after["value"]) if after else -1
             if actual != bpm:
-                raise SunoUIChanged(
+                raise SunoTempoInputError(
                     f"Đã chỉnh stepper Tempo nhưng kết quả là {actual}, cần {bpm}.")
             self._log(f"Tempo trong Suno Editor = {actual}.")
             return actual
@@ -2188,7 +2195,7 @@ class CoverDriver(SunoDriver):
         except (TypeError, ValueError):
             actual = -1
         if actual != bpm:
-            raise SunoUIChanged(f"Tempo trong Editor đang là «{value}», cần {bpm}.")
+            raise SunoTempoInputError(f"Tempo trong Editor đang là «{value}», cần {bpm}.")
         self._log(f"Tempo trong Suno Editor = {actual}.")
         return actual
 
@@ -2966,3 +2973,4 @@ class CoverDriver(SunoDriver):
             self._log(f"Đã điền Exclude styles ({len(exclusions)} ký tự).")
         except Exception as e:
             raise SunoUIChanged(f"Không điền được Exclude styles: {e}") from e
+

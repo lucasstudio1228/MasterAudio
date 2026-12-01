@@ -33,7 +33,7 @@ SOURCE_STEM = "nhac_goc"          # media/<project>/nhac_goc/ — nhạc gốc +
 COVER_STEM = "ban_cover"          # media/<project>/ban_cover/ — bản cover nhập vào
 LOGIN_FILE = DATA_DIR / "nct_login.json"
 LOGIN_HOLD_SECONDS = 1800
-AUTO_TEMPO_FACTOR = 4.5          # tải xong → xuất WAV này ngay, chưa tự chạy Suno
+AUTO_TEMPO_FACTOR = tempo.FALLBACK_FACTORS[0]  # tải xong → xuất WAV, chưa tự chạy Suno
 
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="nct")
 _lock = threading.Lock()
@@ -87,10 +87,10 @@ def _ensure_tempo_export(source_id: int, log=None) -> Path | None:
         project = session.get(Project, src.project_id)
         if log:
             log(f"đang tự động xuất WAV tempo {factor:g}×…")
-        exported = tempo.export_file(
+        exported, factor = tempo.export_automatic(
             Path(src.file_path), src.id, src.project_id,
             project.name if project else None, src.title, src.artist, src.query,
-            factor)
+            factor, log=log)
         old = current
         src.tempo_factor = factor
         src.tempo_file_path = str(exported)
@@ -506,14 +506,15 @@ def _process(sid: int, bs, page):
                     except (OSError, ValueError):
                         pass
         try:
-            _ensure_tempo_export(sid, log)
+            exported = _ensure_tempo_export(sid, log)
         except tempo.TempoError as exc:
             _finish(sid, "done", f"Đã tải file gốc nhưng tự động xuất tempo lỗi: {exc}")
             log(f"đã tải file gốc nhưng chưa xuất được tempo: {exc}")
             return page
         if match_note:
             log(match_note)
-        log(f"xong ({quality}) — {path.name}; đã xuất WAV tempo {AUTO_TEMPO_FACTOR:g}× — dừng để kiểm tra Suno Cover.")
+        if exported is not None:
+            log(f"xong ({quality}) — {path.name}; đã xuất {exported.name} — dừng để kiểm tra Suno Cover.")
     except OperationCancelled:
         _finish(sid, "stopped", "Đã dừng — bấm «Thử lại» để tải tiếp.")
         _set_msg("Đã dừng.")

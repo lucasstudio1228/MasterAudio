@@ -1,6 +1,7 @@
 """Đợt B — tool tự làm cover trên Suno (tab ② Suno Cover).
 
 Không mở trình duyệt, không tốn credit: driver Suno giả, DB + thư mục tạm."""
+from functools import wraps
 from pathlib import Path
 import sqlite3
 import sys
@@ -745,6 +746,36 @@ class JobTests(_Base):
         self.assertEqual(sorted(f.name for f in files),
                          ["Bài A - cover 2.wav", "Bài A - cover.wav"])
         self.assertEqual(self.master.call_args.kwargs["expected"], 2)
+
+    def test_tempo_input_failure_reexports_and_creates_cover_once(self):
+        sid = self._source(title="Bài A", tempo_factor=4.5, suno_editor_song_id="old-editor")
+        prepare = FakeDriver.prepare_cover
+        attempts = []
+
+        @wraps(prepare)
+        def prepare_with_failure(driver, path, *args, **kwargs):
+            attempts.append((Path(path), kwargs["editor_song_id"]))
+            if len(attempts) < 3:
+                raise suno_cover.SunoTempoInputError("Editor chưa mở được")
+            return prepare(driver, path, *args, **kwargs)
+
+        def export(*args):
+            candidate = self.root / f"tempo-{args[-1]:g}x.wav"
+            candidate.write_bytes(b"RIFF-new")
+            return candidate
+
+        with mock.patch.object(suno_jobs, "get_workflow", return_value={"semi_manual": False}), \
+             mock.patch.object(FakeDriver, "check_rejection", create=True), \
+             mock.patch.object(FakeDriver, "prepare_cover", prepare_with_failure), \
+             mock.patch.object(suno_jobs.tempo, "export_file", side_effect=export):
+            self._run(sid)
+
+        self.assertEqual([editor_id for _, editor_id in attempts], ["old-editor", "", ""])
+        self.assertEqual([path.name for path, _ in attempts[1:]], ["tempo-5x.wav", "tempo-6x.wav"])
+        self.assertEqual(FakeDriver.last.calls.count("create"), 1)
+        src = self._get(sid)
+        self.assertEqual((src.tempo_factor, src.suno_status), (6, "done"))
+        self.assertEqual(len(self._items()[sid]["covers"]), 2)
 
     def test_user_gender_is_kept(self):
         sid = self._source(vocal_gender="male")

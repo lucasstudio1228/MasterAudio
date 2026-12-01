@@ -37,14 +37,14 @@ from sqlmodel import Session, select
 from backend.database import DATA_DIR, DB_PATH, engine
 from backend.models import CoverSettings, Project, SourceSong
 from backend.video import config as vconfig
-from backend.video.browser_base import OperationCancelled, set_cancel_check, wait_ms
+from backend.video.browser_base import OperationCancelled, check_cancel, set_cancel_check, wait_ms
 from backend.video.suno_driver import (SunoBudgetError, SunoCaptchaRequired,
                                        SunoDownloadLimit, SunoGenerationFailed,
                                        SunoLoginRequired,
                                        SunoSubmissionUncertain, SunoUIChanged)
 
-from . import mastering, nct, nct_jobs
-from .suno_cover import (REJECT_RE, TERMS_RE, CoverDriver, SunoCoverRejected,
+from . import mastering, nct, nct_jobs, tempo
+from .suno_cover import (REJECT_RE, TERMS_RE, CoverDriver, SunoCoverRejected, SunoTempoInputError,
                          _fmt_mmss, audio_duration_seconds,
                          editor_tempo_for_genre)
 from .music_line import lyrics_language
@@ -790,6 +790,8 @@ def _process(sid: int, page, dry: bool, reopen_page=None, ensure_page_fn=None):
         preserve_style = bool(src.suno_preserve_style)
         original = Path(src.file_path) if src.file_path else None
         adjusted = Path(src.tempo_file_path) if src.tempo_file_path else None
+        input_factor = nct_jobs.source_tempo_factor(src)
+        source_query = src.query or ""
         gender = src.vocal_gender or ""
         featured_instrument = src.featured_instrument or ""
         project_creative_instrument = bool(getattr(project, "creative_instrument", True)) if project else True
@@ -1154,9 +1156,29 @@ def _process(sid: int, page, dry: bool, reopen_page=None, ensure_page_fn=None):
                 for opt_name, opt_val in optional_items:
                     if opt_val is not None and (accepts_var_kw or opt_name in sig_params):
                         prep_kwargs[opt_name] = opt_val
-                drv.prepare_cover(adjusted, title, lyrics, gender,
-                                  int(vconfig.SUNO.credits_per_create),
-                                  **prep_kwargs)
+                def prepare_at_factor(factor: float) -> None:
+                    check_cancel()
+                    _checkpoint()
+                    candidate = adjusted
+                    kwargs = prep_kwargs
+                    if factor != input_factor:
+                        drv.check_rejection()
+                        candidate = tempo.export_file(original, sid, pid, pname,
+                                                      title, artist, source_query, factor)
+                        check_cancel()
+                        _checkpoint()
+                        _mark([sid], "running", None, tempo_factor=factor,
+                              tempo_file_path=str(candidate), suno_editor_song_id="")
+                        kwargs = {**prep_kwargs, "editor_song_id": ""}
+                        log(f"Đã xuất {candidate.name}; mở Editor từ file tempo {factor:g}×.")
+                    drv.prepare_cover(candidate, title, lyrics, gender,
+                                      int(vconfig.SUNO.credits_per_create), **kwargs)
+
+                if dry or semi:
+                    prepare_at_factor(input_factor)
+                else:
+                    tempo.with_fallback(input_factor, prepare_at_factor,
+                                        (SunoTempoInputError, tempo.TempoRenderError), log)
                 # CoverDriver chỉ gán thuộc tính này sau khi đã đọc lại chính
                 # control Tempo của Suno Editor và xác nhận đúng. Driver tương thích
                 # cũ/test không có thuộc tính thì dùng BPM đã yêu cầu.

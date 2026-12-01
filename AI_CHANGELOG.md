@@ -437,3 +437,13 @@
 - **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
 - **Kiểm thử:** Ran 141 tests in 8.500s
 - **Tồn đọng:** không.
+
+
+## 2026-12-01 11:17 +07:00 — Tự đồng bộ từ tool chính «Cover nhạc»
+
+- **Yêu cầu:** tự cập nhật tool tách ngoài sau mỗi lần sửa code tool chính.
+- **Nguyên nhân:** tool chính đổi 7 file nguồn.
+- **File đã đổi:** `backend/batch_service.py`, `backend/cover/nct_jobs.py`, `backend/cover/suno_cover.py`, `backend/cover/suno_jobs.py`, `backend/cover/tempo.py`, `tests/test_suno_cover.py`. Bản cũ: `Trash/auto_sync_20261201_111719`.
+- **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
+- **Kiểm thử:** Ran 141 tests in 8.491s
+- **Tồn đọng:** không.
