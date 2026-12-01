@@ -10,6 +10,7 @@ import {
   useImportCovers,
   useMakeLyrics,
   useRedoCover,
+  useReorderSources,
   useRetrySource,
   useSources,
   useStartAllSources,
@@ -21,6 +22,7 @@ import {
   type SourceStatus,
 } from '../../api/sources';
 import NctLoginPanel from './NctLoginPanel';
+import { useDragReorder, type RowDnd } from '../../hooks/useDragReorder';
 
 const card = 'rounded-xl border border-white/5 bg-surface p-4';
 const h2 = 'mb-3 text-sm font-semibold uppercase tracking-wide text-gray-400';
@@ -196,8 +198,9 @@ export function CoverImportButton({ projectId, source, label = '⬆ Nhập file 
 }
 
 // ---------------------------------------------------------------- 1 bài
-function SourceRow({ projectId, s, index, current, sunoActive = false, requireLyrics = false }:
-  { projectId: number; s: SourceSong; index: number; current: boolean; sunoActive?: boolean; requireLyrics?: boolean }) {
+function SourceRow({ projectId, s, index, current, sunoActive = false, requireLyrics = false, dnd }:
+  { projectId: number; s: SourceSong; index: number; current: boolean; sunoActive?: boolean; requireLyrics?: boolean;
+    dnd?: RowDnd }) {
   const update = useUpdateSource(projectId);
   const retry = useRetrySource(projectId);
   const verifyLyrics = useVerifyLyrics(projectId);
@@ -282,12 +285,13 @@ function SourceRow({ projectId, s, index, current, sunoActive = false, requireLy
   };
 
   return (
-    <li className={`rounded-lg border px-3 py-2 ${
+    <li {...dnd?.rowProps} className={`rounded-lg border px-3 py-2 ${
       requireLyrics && needsLyrics
         ? 'border-amber-400/60 bg-amber-500/5'
         : current ? 'border-accent/60 bg-accent/5' : 'border-white/5'
-    }`}>
+    } ${dnd?.rowClass ?? ''}`}>
       <div className="flex flex-wrap items-center gap-2">
+        {dnd?.grip}
         <span className="w-6 text-right text-sm text-gray-500">{index + 1}.</span>
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm text-gray-100">
@@ -481,6 +485,9 @@ export default function SourcePanel({ projectId, onGoToLyrics, requireLyrics = f
   const [lyricsMsg, setLyricsMsg] = useState<string | null>(null);
 
   const items = data?.items ?? [];
+  const reorder = useReorderSources(projectId);
+  const drag = useDragReorder(items.map((s) => s.id), (ids) => reorder.mutate(ids),
+    reorder.isPending);
   const worker = data?.worker;
   const downloading = worker?.mode === 'download' || (worker?.busy && worker?.mode !== 'login');
   const coverCount = items.reduce((n, s) => n + s.covers.length, 0);
@@ -562,7 +569,13 @@ export default function SourcePanel({ projectId, onGoToLyrics, requireLyrics = f
 
       <div className={card}>
         <div className="mb-3 flex items-center gap-2">
-          <h2 className={`${h2} mb-0 flex-1`}>Bài gốc của project ({items.length})</h2>
+          <h2 className={`${h2} mb-0 flex-1`}>Bài gốc của project ({items.length})
+            {items.length > 1 && (
+              <span className="ml-2 text-xs font-normal text-gray-500">
+                · giữ ⠿ kéo lên/xuống để đổi thứ tự (thứ tự phát ở bản Mix đổi theo)
+              </span>
+            )}
+          </h2>
           {notDone > 0 && !downloading && (
             <button className={btnSm} disabled={startAll.isPending} onClick={() => startAll.mutate()}>
               ↻ Tải lại {notDone} bài chưa xong
@@ -596,7 +609,7 @@ export default function SourcePanel({ projectId, onGoToLyrics, requireLyrics = f
             const sunoWorker = data?.suno_worker;
             const isSunoActive = sunoWorker?.current === s.id || !!sunoWorker?.pending.includes(s.id);
             return (
-              <SourceRow key={s.id} projectId={projectId} s={s} index={i}
+              <SourceRow key={s.id} projectId={projectId} s={s} index={i} dnd={drag.forRow(s.id)}
                 current={worker?.current === s.id} sunoActive={isSunoActive} requireLyrics={requireLyrics} />
             );
           })}

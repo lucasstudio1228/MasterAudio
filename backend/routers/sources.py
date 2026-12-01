@@ -266,6 +266,21 @@ def list_sources(project_id: int, session: Session = Depends(get_session)):
             "folder": str(nct_jobs.source_dir(project_id, project.name))}
 
 
+class SourceOrderIn(BaseModel):
+    source_ids: list[int]
+
+
+@router.put("/projects/{project_id}/order")
+def reorder_sources(project_id: int, data: SourceOrderIn,
+                    session: Session = Depends(get_session)):
+    """Kéo-thả sắp xếp bài gốc; bản cover (thứ tự phát của Mix) đi theo."""
+    from backend.cover.ordering import reorder_sources as _reorder
+    get_project_or_404(session, project_id)
+    _reorder(session, project_id, data.source_ids)
+    session.commit()
+    return {"ok": True}
+
+
 class AddIn(BaseModel):
     text: str
     start: bool = True

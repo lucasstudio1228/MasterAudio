@@ -465,3 +465,11 @@
 - **Trước/Sau:** Trước: 404 → chờ 60 giây × 4 lượt → «Không tải được bản nào… HTTP Error 404». Sau: 404 → đọc trang bài trong trình duyệt (chỉ đọc, không tốn credit); nếu Suno ghi lỗi chặn thì bỏ qua ngay, báo «Suno chặn vì lời bị coi là có bản quyền… cần đổi lời thật, không dùng ký tự ẩn», bài chuyển sang chờ xử lý tay. 404 không có lỗi ghi trên trang vẫn tải lại như cũ. Không sửa `download_asset_wav`/`suno_wav_downloader.py`.
 - **Kiểm thử:** 3 test mới + toàn bộ tool chính: 1221 tests OK (skipped=1); kiểm tra hàm đọc lỗi trên trang thật của 2 bản bị chặn → nhận đúng.
 - **Tồn đọng:** 2 bản đó không có nhạc trên Suno — cần đổi lời thật rồi Create lại. Tool cần khởi động lại (khi không có job) để chạy mã mới.
+
+## 2026-12-01 12:40 — Kéo-thả sắp xếp thứ tự bài ở tab ①, ②, ③
+- **Yêu cầu:** «ở các phần thứ tự, tôi có thể sắp xếp thứ tự các track theo tôi mong muốn».
+- **Nguyên nhân:** Tab ① Tải nhạc gốc và ② Suno Cover không sắp xếp được; tab ③ chỉ có ▲▼ nhích từng bậc. Thứ tự phát của bản Mix (tab ③) theo lúc nhập bản cover, không theo thứ tự bài gốc.
+- **File đã đổi:** `backend/cover/ordering.py` (mới), `backend/routers/sources.py` (PUT `/api/sources/projects/{id}/order`), `backend/routers/cover.py` (xếp tab ③ thì bài gốc đổi theo), `frontend/src/hooks/useDragReorder.tsx` (mới), `frontend/src/api/sources.ts`, `frontend/src/api/cover.ts`, `frontend/src/components/cover/SourcePanel.tsx`, `SunoCoverPanel.tsx`, `CoverPanel.tsx`, `tests/test_song_ordering.py` (mới). Bản cũ: `Trash/backup_reorder_20261201/` (Cover Audio Tool).
+- **Trước/Sau:** Sau: mỗi hàng có nút cầm ⠿ — giữ và kéo lên/xuống, thả vào chỗ mới (vạch xanh báo chỗ thả). Ba tab dùng chung một thứ tự: xếp bài gốc thì bản cover (thứ tự phát Mix) đi theo; xếp tab ③ thì bài gốc đổi theo. Bản cover nhập tay không có bài gốc và bài gốc chưa có cover giữ nguyên chỗ. Tab ② đang ẩn bài thiếu lời → ghép lại đúng vào danh sách đầy đủ. Ô nhập lời trong hàng vẫn bôi đen/sửa bình thường (chỉ nút ⠿ kéo được).
+- **Kiểm thử:** 4 test mới; Cover Audio Tool 246 tests OK; `npm run build` OK. Thử trên server tạm với DB tạm (cổng 8102, không đụng dữ liệu thật): kéo ở tab ①, ③, ② đều lưu đúng và tab kia đổi theo.
+- **Tồn đọng:** Cần khởi động lại tool để backend có API sắp xếp mới.

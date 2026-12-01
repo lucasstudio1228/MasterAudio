@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useOpenProjectFolder, useProjectFolders } from '../../api/projects';
+import { useDragReorder } from '../../hooks/useDragReorder';
 import {
   songAudioUrl,
   songLrcUrl, songSrtUrl,
@@ -181,10 +182,15 @@ function SongList({ projectId, songs, selected, onSelect, alignMsg, busy }: {
     reorder.mutate(ids);
   };
   const missing = songs.filter((s) => s.align_status === 'none' || s.align_status === 'failed').length;
+  const drag = useDragReorder(songs.map((s) => s.id), (ids) => reorder.mutate(ids), reorder.isPending);
 
   return (
     <div className={card}>
-      <h2 className={h2}>Danh sách bài · thứ tự phát ({songs.length})</h2>
+      <h2 className={h2}>Danh sách bài · thứ tự phát ({songs.length})
+        {songs.length > 1 && (
+          <span className="ml-2 text-xs font-normal text-gray-500">· giữ ⠿ kéo để đổi thứ tự</span>
+        )}
+      </h2>
       {songs.length === 0 && (
         <p className="text-sm text-gray-400">
           Chưa có bài nào. Sang tab <b>① Tải nhạc gốc</b> hoặc <b>② Suno Cover</b>, bấm
@@ -194,10 +200,12 @@ function SongList({ projectId, songs, selected, onSelect, alignMsg, busy }: {
       <ol className="space-y-1">
         {songs.map((s, i) => {
           const st = STATUS[s.align_status] ?? STATUS.none;
+          const dnd = drag.forRow(s.id);
           return (
-            <li key={s.id}
+            <li key={s.id} {...dnd.rowProps}
               className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm ${
-                selected === s.id ? 'bg-accent/20 ring-1 ring-accent' : 'hover:bg-white/5'}`}>
+                selected === s.id ? 'bg-accent/20 ring-1 ring-accent' : 'hover:bg-white/5'} ${dnd.rowClass}`}>
+              {dnd.grip}
               <div className="flex flex-col">
                 <button className="text-xs text-gray-400 hover:text-white disabled:opacity-20"
                   disabled={i === 0 || reorder.isPending} onClick={() => move(i, -1)} title="Lên">▲</button>

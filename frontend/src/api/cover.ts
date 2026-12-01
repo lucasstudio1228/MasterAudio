@@ -100,7 +100,11 @@ export function useCoverSongs(projectId: number) {
 
 function useInvalidate(projectId: number) {
   const qc = useQueryClient();
-  return () => qc.invalidateQueries({ queryKey: ['cover-songs', projectId] });
+  return () => {
+    qc.invalidateQueries({ queryKey: ['cover-songs', projectId] });
+    // Thứ tự tab ③ kéo theo thứ tự bài gốc (tab ①/②).
+    qc.invalidateQueries({ queryKey: ['sources', projectId] });
+  };
 }
 
 export function useReorderSongs(projectId: number) {

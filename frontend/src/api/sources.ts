@@ -160,6 +160,16 @@ function useInvalidate(projectId: number) {
   };
 }
 
+// Kéo-thả sắp xếp bài gốc; bản cover (thứ tự phát tab ③) đi theo.
+export function useReorderSources(projectId: number) {
+  const done = useInvalidate(projectId);
+  return useMutation({
+    mutationFn: async (sourceIds: number[]) =>
+      (await api.put(`${base}/projects/${projectId}/order`, { source_ids: sourceIds })).data,
+    onSuccess: done,
+  });
+}
+
 export function useAddSources(projectId: number) {
   const done = useInvalidate(projectId);
   return useMutation({

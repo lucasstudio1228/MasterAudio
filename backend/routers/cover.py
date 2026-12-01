@@ -160,6 +160,10 @@ def reorder(project_id: int, data: OrderIn, session: Session = Depends(get_sessi
     for pos, sid in enumerate(order, start=1):
         rows[sid].position = pos
         session.add(rows[sid])
+    session.flush()
+    # Bài gốc (tab ①/②) đổi theo để mọi tab cùng một thứ tự.
+    from backend.cover.ordering import sync_sources_to_covers
+    sync_sources_to_covers(session, project_id)
     session.commit()
     return {"ok": True}
 

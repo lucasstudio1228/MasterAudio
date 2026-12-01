@@ -10,6 +10,7 @@ import {
   useCoverTempo,
   useRedoCover,
   useRunQc,
+  useReorderSources,
   useSources,
   useSunoOne,
   useSunoPause,
@@ -32,6 +33,7 @@ import {
 } from '../../api/tracks';
 import MasterPanel, { CoverMasterLine } from './MasterPanel';
 import CoverDropPanel from './CoverDropPanel';
+import { mergeSubsetOrder, useDragReorder, type RowDnd } from '../../hooks/useDragReorder';
 import OwnCoverPanel from './OwnCoverPanel';
 import SunoLoginPanel from './SunoLoginPanel';
 import { CoverImportButton } from './SourcePanel';
@@ -594,8 +596,8 @@ function SongOptionChips({ s }: { s: SourceSong }) {
   );
 }
 
-function SourceRow({ projectId, s, index, worker }:
-  { projectId: number; s: SourceSong; index: number; worker?: SunoWorker }) {
+function SourceRow({ projectId, s, index, worker, dnd }:
+  { projectId: number; s: SourceSong; index: number; worker?: SunoWorker; dnd?: RowDnd }) {
   const one = useSunoOne(projectId);
   const redoAll = useRedoCover(projectId);
   const exclude = useExcludeSource(projectId);
@@ -645,8 +647,9 @@ function SourceRow({ projectId, s, index, worker }:
   const name = s.title || s.query;
 
   return (
-    <li className="rounded-lg border border-white/5 px-3 py-2">
+    <li {...dnd?.rowProps} className={`rounded-lg border border-white/5 px-3 py-2 ${dnd?.rowClass ?? ''}`}>
       <div className="flex flex-wrap items-center gap-2 text-sm">
+        {dnd?.grip}
         <span className="w-6 text-right text-gray-500">{index + 1}.</span>
         <span className="min-w-0 flex-1 truncate text-gray-100">
           {name}{s.artist && <span className="text-gray-400"> – {s.artist}</span>}
@@ -939,6 +942,10 @@ export default function SunoCoverPanel({ projectId, onGoToSource }:
   const items = data?.items ?? [];
   const skippedNoLyrics = items.filter((s) => s.status === 'skipped_no_lyrics');
   const activeItems = items.filter((s) => s.status !== 'skipped_no_lyrics');
+  const reorder = useReorderSources(projectId);
+  // Danh sách ở đây đã ẩn bài thiếu lời → ghép lại vào thứ tự đầy đủ.
+  const drag = useDragReorder(activeItems.map((s) => s.id),
+    (ids) => reorder.mutate(mergeSubsetOrder(items.map((s) => s.id), ids)), reorder.isPending);
   const worker = data?.suno_worker;
   const covers = activeItems.flatMap((s) => s.covers);
   const badCount = covers.filter((c) => c.qc?.status === 'error').length;
@@ -1022,7 +1029,8 @@ export default function SunoCoverPanel({ projectId, onGoToSource }:
           </p>
         )}
         <ol className="space-y-2">
-          {activeItems.map((s, i) => <SourceRow key={s.id} projectId={projectId} s={s} index={i} worker={worker} />)}
+          {activeItems.map((s, i) => <SourceRow key={s.id} projectId={projectId} s={s} index={i} worker={worker}
+            dnd={drag.forRow(s.id)} />)}
         </ol>
       </div>
     </div>
