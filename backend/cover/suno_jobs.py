@@ -1409,6 +1409,51 @@ def _looks_rejected(text: str) -> bool:
     return bool(REJECT_RE.search(text or "")) and not TERMS_RE.search(text or "")
 
 
+_CLIP_ERR_RE = re.compile(r'error_type\\*"\s*:\s*\\*"([a-z_]+)')
+_CLIP_MSG_RE = re.compile(r'error_message\\*"\s*:\s*\\*"([^"\\]{1,200})')
+_UUID_ONLY_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+
+
+def clip_error_from_html(html: str, song_id: str) -> str:
+    """Đọc lỗi Suno ghi trong dữ liệu trang /song/<id> (vd ``moderation_failure`` —
+    Suno chặn lời sau khi Create: bài vẫn hiện trong thư viện nhưng KHÔNG có
+    nhạc, asset trả 404). Trả câu tiếng Việt, '' nếu bài không có lỗi."""
+    if not html or not song_id:
+        return ""
+    for m in re.finditer(r'id\\*"\s*:\s*\\*"' + re.escape(song_id), html):
+        window = html[m.end():m.end() + 12000]
+        err = _CLIP_ERR_RE.search(window)
+        if not err:
+            continue
+        kind = err.group(1)
+        msg = _CLIP_MSG_RE.search(window)
+        detail = f" («{msg.group(1)}»)" if msg else ""
+        if kind == "moderation_failure":
+            return (f"Suno đã chặn bản {song_id[:8]} ngay sau khi Create vì lời bị "
+                    f"coi là có bản quyền{detail} — bài hiện trong thư viện Suno "
+                    "nhưng không có nhạc để tải")
+        return f"Suno báo bản {song_id[:8]} bị lỗi «{kind}»{detail} — không có nhạc để tải"
+    return ""
+
+
+def _clip_error(drv, song_id: str) -> str:
+    """Xem trang /song/<id> trong chính trình duyệt Suno (chỉ đọc, không bấm,
+    không tốn credit) để biết bản có bị Suno chặn/lỗi hay không."""
+    if not _UUID_ONLY_RE.match(song_id or ""):
+        return ""
+    try:
+        page = drv.page
+        url = f"https://suno.com/song/{song_id}"
+        if f"/song/{song_id.lower()}" not in str(getattr(page, "url", "") or "").lower():
+            page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        html = page.content()
+        return clip_error_from_html(html if isinstance(html, str) else "", song_id)
+    except OperationCancelled:
+        raise
+    except Exception:  # noqa: BLE001 — không đọc được trang thì coi như chưa rõ
+        return ""
+
+
 def _call_quiet(drv, name: str) -> None:
     """Gọi drv.<name>() nếu có; lỗi (browser đã đóng…) thì bỏ qua."""
     fn = getattr(drv, name, None)
@@ -1528,6 +1573,16 @@ def _download_all(drv, song_ids: list[str], out_dir: Path, title: str,
                     "đã failed to generate") + " — bỏ qua ID hỏng.")
                 continue
             except Exception as e:  # noqa: BLE001
+                # LIVE 2026-12-01: Suno chặn lời SAU khi Create (moderation_failure)
+                # → trang bài vẫn có, không hiện chữ 'failed to generate' nhưng
+                # asset 404. Đọc dữ liệu trang để nhận ra, không tải lại vô ích.
+                blocked = (_clip_error(drv, song_id)
+                           if "404" in str(e) and not dest.is_file() else "")
+                if blocked:
+                    generation_failed.add(song_id)
+                    last_err[song_id] = blocked[:300]
+                    log(f"{blocked} — bỏ qua ID này, không tải lại.")
+                    continue
                 closed = "target page, context or browser has been closed" in str(e).casefold()
                 # File có thể đã được route handler ghi xong rồi browser mới
                 # đóng. Xác minh ngay trước khi kết luận lượt tải thất bại.
@@ -1586,6 +1641,11 @@ def _download_all(drv, song_ids: list[str], out_dir: Path, title: str,
         n, total = len(generation_failed), len(song_ids)
         head = (f"Cả {n}/{total} bản Suno đều" if n == total else
                 f"{n}/{total} bản Suno, bản còn lại không tải được;")
+        if any("bản quyền" in last_err.get(i, "") for i in generation_failed):
+            raise SunoGenerationFailed(
+                f"{head} bị Suno chặn ngay sau khi Create vì lời bị coi là có bản "
+                "quyền — bài hiện trong thư viện Suno nhưng không có nhạc để tải; "
+                "cần đổi lời (đổi chữ thật, không dùng ký tự ẩn) rồi Create lượt mới.")
         raise SunoGenerationFailed(
             f"{head} failed to generate hoặc đã bị Suno gỡ (trang 404); "
             "cần Create lượt mới.")
