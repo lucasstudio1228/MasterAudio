@@ -88,5 +88,19 @@ class SongOrderingTests(unittest.TestCase):
             self.assertEqual(self._sources(s), "DABC")
 
 
+    def test_mix_tab_reorder_by_track_ids(self):
+        from backend.routers import tracks as tracks_router
+        with Session(self.eng) as s:
+            tid = {c.title: c.track_id for c in s.exec(select(CoverSong)).all()}
+            tracks_router.reorder_tracks(self.pid, tracks_router.TrackOrderIn(
+                track_ids=[tid[k] for k in ("C1", "X", "B1", "A1", "A2")]), session=s)
+        with Session(self.eng) as s:
+            self.assertEqual(self._covers(s), ["C1", "X", "B1", "A1", "A2"])
+            self.assertEqual(self._sources(s), "CBAD")
+            listed = tracks_router.list_tracks(self.pid, session=s)
+            self.assertEqual([t.filename for t in listed],
+                             ["C1.wav", "X.wav", "B1.wav", "A1.wav", "A2.wav"])
+
+
 if __name__ == "__main__":
     unittest.main()

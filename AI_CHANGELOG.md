@@ -473,3 +473,12 @@
 - **Trước/Sau:** Sau: mỗi hàng có nút cầm ⠿ — giữ và kéo lên/xuống, thả vào chỗ mới (vạch xanh báo chỗ thả). Ba tab dùng chung một thứ tự: xếp bài gốc thì bản cover (thứ tự phát Mix) đi theo; xếp tab ③ thì bài gốc đổi theo. Bản cover nhập tay không có bài gốc và bài gốc chưa có cover giữ nguyên chỗ. Tab ② đang ẩn bài thiếu lời → ghép lại đúng vào danh sách đầy đủ. Ô nhập lời trong hàng vẫn bôi đen/sửa bình thường (chỉ nút ⠿ kéo được).
 - **Kiểm thử:** 4 test mới; Cover Audio Tool 246 tests OK; `npm run build` OK. Thử trên server tạm với DB tạm (cổng 8102, không đụng dữ liệu thật): kéo ở tab ①, ③, ② đều lưu đúng và tab kia đổi theo.
 - **Tồn đọng:** Cần khởi động lại tool để backend có API sắp xếp mới.
+
+## 2026-12-01 — Kéo-thả đổi thứ tự bài ở tab ④ Mix
+- Yêu cầu: "ở phần mix chưa có thay đổi vị trí. thêm chức năng".
+- Nguyên nhân: danh sách "Bài trong video" ở tab Mix xếp theo thời gian nhập file, không kéo-thả được; trong khi bản Mix thật phát theo CoverSong.position.
+- File: backend/routers/tracks.py (list_tracks xếp theo CoverSong.position; thêm PUT /api/projects/{id}/tracks/order), frontend/src/api/tracks.ts (useReorderTracks), frontend/src/components/tracks/TrackList.tsx (nút ⠿, số thứ tự, gợi ý), frontend/src/pages/ProjectDetailPage.tsx, tests/test_song_ordering.py.
+- Trước: tab Mix không đổi được vị trí, thứ tự hiển thị có thể khác thứ tự phát thật.
+- Sau: giữ ⠿ kéo lên/xuống; lưu ngay vào thứ tự phát chung — tab ③ và bài gốc tab ①/② đổi theo; danh sách hiển thị đúng thứ tự sẽ mix.
+- Kiểm thử: test_song_ordering (5 test, thêm test_mix_tab_reorder_by_track_ids) OK ở cả 2 tool; tsc + build OK; thử kéo trên sandbox DB tạm (cổng 8102) — kéo bài 1 xuống cuối, tab ③ và bài gốc đổi theo.
+- Tồn đọng: không.

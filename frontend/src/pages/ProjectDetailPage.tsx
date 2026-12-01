@@ -18,7 +18,7 @@ import RejectedLyricsDialog from '../components/cover/RejectedLyricsDialog';
 import WorkflowStatusBar from '../components/shared/WorkflowStatusBar';
 import { useStemPlayer } from '../hooks/useStemPlayer';
 import { useProject, useUpdateProject } from '../api/projects';
-import { useTracks, useDeleteTrack } from '../api/tracks';
+import { useTracks, useDeleteTrack, useReorderTracks } from '../api/tracks';
 import { useMixes, useCreateMix, useDeleteMix } from '../api/mixes';
 import type { Mix, MixCreate } from '../types';
 
@@ -49,6 +49,7 @@ export default function ProjectDetailPage() {
 
   const { data: project, isLoading } = useProject(projectId);
   const { data: tracks } = useTracks(projectId);
+  const reorderTracks = useReorderTracks(projectId);
   const { data: mixes } = useMixes(projectId);
   const updateProject = useUpdateProject(projectId);
   const deleteTrack = useDeleteTrack(projectId);
@@ -170,7 +171,9 @@ export default function ProjectDetailPage() {
           {/* Left column: Tracks */}
           <div className="space-y-4">
             <Section title={`Bài trong project (${trackList.length})`}>
-              <TrackList tracks={trackList} onDelete={(tid) => {
+              <TrackList tracks={trackList}
+                onReorder={(ids) => reorderTracks.mutate(ids)} reordering={reorderTracks.isPending}
+                onDelete={(tid) => {
                 if (window.confirm('Đưa bài này vào thùng rác? Bạn có thể khôi phục lại sau.')) {
                   deleteTrack.mutate(tid);
                 }

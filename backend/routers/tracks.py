@@ -175,9 +175,35 @@ def _source_for_cover(session: Session, project_id: int, path: Path):
 @router.get("/{project_id}/tracks", response_model=list[TrackResponse])
 def list_tracks(project_id: int, session: Session = Depends(get_session)):
     get_project_or_404(session, project_id)
-    return session.exec(
-        select(Track).where(Track.project_id == project_id)
-        .order_by(Track.added_at)).all()
+    # Theo thứ tự phát của bản Mix (CoverSong.position) — như backend/cover/mix.py.
+    rows = session.exec(
+        select(Track, CoverSong.position)
+        .join(CoverSong, CoverSong.track_id == Track.id, isouter=True)
+        .where(Track.project_id == project_id)).all()
+    rows.sort(key=lambda r: (r[1] if r[1] is not None else 999999, r[0].id))
+    seen, out = set(), []
+    for t, _ in rows:
+        if t.id not in seen:
+            seen.add(t.id)
+            out.append(t)
+    return out
+
+
+class TrackOrderIn(BaseModel):
+    track_ids: list[int]
+
+
+@router.put("/{project_id}/tracks/order")
+def reorder_tracks(project_id: int, data: TrackOrderIn,
+                   session: Session = Depends(get_session)):
+    """Kéo-thả ở tab Mix: đổi thứ tự phát (dùng chung với tab ③ và bài gốc)."""
+
+    from backend.routers import cover as cover_router
+    get_project_or_404(session, project_id)
+    by_track = {s.track_id: s.id for s, _ in cover_router.sync_songs(session, project_id)}
+    ids = [by_track[t] for t in data.track_ids if t in by_track]
+    return cover_router.reorder(project_id, cover_router.OrderIn(song_ids=ids),
+                                session=session)
 
 
 @router.post("/{project_id}/tracks/scan", response_model=ScanResult)

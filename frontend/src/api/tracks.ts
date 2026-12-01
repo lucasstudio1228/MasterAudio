@@ -117,6 +117,20 @@ export function useUploadTrack(projectId: number) {
   });
 }
 
+// Kéo-thả ở tab Mix → đổi thứ tự phát (tab ③ và bài gốc đổi theo).
+export function useReorderTracks(projectId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (trackIds: number[]) =>
+      (await api.put(`/api/projects/${projectId}/tracks/order`, { track_ids: trackIds })).data,
+    onSuccess: () => {
+      invalidate(qc, projectId);
+      qc.invalidateQueries({ queryKey: ['cover-songs', projectId] });
+      qc.invalidateQueries({ queryKey: ['sources', projectId] });
+    },
+  });
+}
+
 export function useDeleteTrack(projectId: number) {
   const qc = useQueryClient();
   return useMutation({
