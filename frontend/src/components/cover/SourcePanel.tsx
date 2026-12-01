@@ -58,10 +58,11 @@ const SOURCE_LABEL: Record<string, string> = {
   nhaccuatui: 'NhacCuaTui', zingmp3: 'Zing MP3', ytmusic: 'YouTube Music', youtube: 'YouTube',
 };
 
-const clampTempo = (factor: number) => Math.min(6, Math.max(0.2, factor || 1));
-const sliderToTempo = (value: number) => Math.pow(value < 0 ? 5 : 6, value / 100);
+const MAX_TEMPO = 7;
+const clampTempo = (factor: number) => Math.min(MAX_TEMPO, Math.max(0.2, factor || 1));
+const sliderToTempo = (value: number) => Math.pow(value < 0 ? 5 : MAX_TEMPO, value / 100);
 const tempoToSlider = (factor: number) =>
-  Math.round(Math.log(clampTempo(factor)) / Math.log(factor < 1 ? 5 : 6) * 100);
+  Math.round(Math.log(clampTempo(factor)) / Math.log(factor < 1 ? 5 : MAX_TEMPO) * 100);
 const DEFAULT_COVER_TEMPO = 4.5;
 
 function TempoControls({ projectId, source }: { projectId: number; source: SourceSong }) {
@@ -93,7 +94,7 @@ function TempoControls({ projectId, source }: { projectId: number; source: Sourc
         )}
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label="Mức tempo nhanh">
-        {[DEFAULT_COVER_TEMPO, 5, 6].map((factor) => (
+        {[DEFAULT_COVER_TEMPO, 5, 6, MAX_TEMPO].map((factor) => (
           <button
             key={factor}
             type="button"
@@ -118,14 +119,14 @@ function TempoControls({ projectId, source }: { projectId: number; source: Sourc
           step={1}
           value={tempoToSlider(tempo)}
           disabled={exp.isPending}
-          aria-label="Chỉnh tempo từ chậm 5 lần đến nhanh 6 lần"
+          aria-label={`Chỉnh tempo từ chậm 5 lần đến nhanh ${MAX_TEMPO} lần`}
           className="h-1.5 w-full cursor-pointer accent-cyan-500 disabled:opacity-40"
           onChange={(e) => {
             setTempo(sliderToTempo(Number(e.target.value)));
             setMsg(null);
           }}
         />
-        <span className="text-[11px] text-gray-500">Nhanh 6×</span>
+        <span className="text-[11px] text-gray-500">Nhanh {MAX_TEMPO}×</span>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button

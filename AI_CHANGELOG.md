@@ -447,3 +447,13 @@
 - **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
 - **Kiểm thử:** Ran 141 tests in 8.491s
 - **Tồn đọng:** không.
+
+
+## 2026-12-01 11:21 +07:00 — Tự đồng bộ từ tool chính «Cover nhạc»
+
+- **Yêu cầu:** tự cập nhật tool tách ngoài sau mỗi lần sửa code tool chính.
+- **Nguyên nhân:** tool chính đổi 5 file nguồn.
+- **File đã đổi:** `backend/cover/tempo.py`, `backend/routers/sources.py`, `frontend/src/components/cover/SourcePanel.tsx`, `tests/test_suno_cover.py`. Bản cũ: `Trash/auto_sync_20261201_112042`.
+- **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
+- **Kiểm thử:** Ran 141 tests in 8.395s
+- **Tồn đọng:** không.

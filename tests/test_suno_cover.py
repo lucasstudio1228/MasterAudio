@@ -755,7 +755,7 @@ class JobTests(_Base):
         @wraps(prepare)
         def prepare_with_failure(driver, path, *args, **kwargs):
             attempts.append((Path(path), kwargs["editor_song_id"]))
-            if len(attempts) < 3:
+            if len(attempts) < 4:
                 raise suno_cover.SunoTempoInputError("Editor chưa mở được")
             return prepare(driver, path, *args, **kwargs)
 
@@ -770,11 +770,12 @@ class JobTests(_Base):
              mock.patch.object(suno_jobs.tempo, "export_file", side_effect=export):
             self._run(sid)
 
-        self.assertEqual([editor_id for _, editor_id in attempts], ["old-editor", "", ""])
-        self.assertEqual([path.name for path, _ in attempts[1:]], ["tempo-5x.wav", "tempo-6x.wav"])
+        self.assertEqual([editor_id for _, editor_id in attempts], ["old-editor", "", "", ""])
+        self.assertEqual([path.name for path, _ in attempts[1:]],
+                         ["tempo-5x.wav", "tempo-6x.wav", "tempo-7x.wav"])
         self.assertEqual(FakeDriver.last.calls.count("create"), 1)
         src = self._get(sid)
-        self.assertEqual((src.tempo_factor, src.suno_status), (6, "done"))
+        self.assertEqual((src.tempo_factor, src.suno_status), (7, "done"))
         self.assertEqual(len(self._items()[sid]["covers"]), 2)
 
     def test_user_gender_is_kept(self):

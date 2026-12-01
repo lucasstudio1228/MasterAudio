@@ -15,8 +15,8 @@ from . import nct
 
 TEMPO_STEM = "da_chinh_tempo"
 MIN_FACTOR = 0.2                 # chậm tối đa 5 lần
-MAX_FACTOR = 6.0                 # nhanh tối đa 6 lần
-FALLBACK_FACTORS = (4.5, 5.0, 6.0)
+FALLBACK_FACTORS = (4.5, 5.0, 6.0, 7.0)
+MAX_FACTOR = FALLBACK_FACTORS[-1]
 T = TypeVar("T")
 
 
