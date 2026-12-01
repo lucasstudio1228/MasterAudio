@@ -482,3 +482,12 @@
 - Sau: giữ ⠿ kéo lên/xuống; lưu ngay vào thứ tự phát chung — tab ③ và bài gốc tab ①/② đổi theo; danh sách hiển thị đúng thứ tự sẽ mix.
 - Kiểm thử: test_song_ordering (5 test, thêm test_mix_tab_reorder_by_track_ids) OK ở cả 2 tool; tsc + build OK; thử kéo trên sandbox DB tạm (cổng 8102) — kéo bài 1 xuống cuối, tab ③ và bài gốc đổi theo.
 - Tồn đọng: không.
+
+## 2026-12-01 — Tự cuộn trang khi kéo-thả đổi thứ tự bài
+- Yêu cầu: "kéo thả khi có nhiều track sẽ rất bất tiện, hãy để kéo thả mà bài đấy sẽ chạy theo scroll".
+- Nguyên nhân: kéo-thả HTML5 không tự cuộn khung <main> (overflow-auto); thanh cố định dưới cùng nằm ngoài khung cuộn → danh sách dài không kéo tới được bài ở xa.
+- File: frontend/src/hooks/useDragReorder.tsx (thêm useAutoScrollWhileDragging; dùng cho cả 4 tab ①②③④).
+- Trước: muốn đưa bài từ đầu xuống cuối danh sách dài phải kéo nhiều lần.
+- Sau: đang kéo, đưa chuột gần mép trên/dưới (90px) khung cuộn → trang tự cuộn, càng sát mép càng nhanh (tối đa 28px/khung hình); luôn cuộn khung chứa danh sách đang kéo, kể cả khi chuột ở thanh cố định dưới cùng; thả chuột là dừng.
+- Kiểm thử: tsc + build OK; sandbox DB tạm 30 bài (cổng 8102): kéo gần đáy cuộn 0→980px, ở giữa đứng yên, gần đỉnh cuộn ngược lên; thả bài 1 xuống cuối lưu đúng.
+- Tồn đọng: lăn chuột trong lúc kéo phụ thuộc trình duyệt (Chrome trên Windows thường không nhận) — dùng cách đưa chuột ra mép.

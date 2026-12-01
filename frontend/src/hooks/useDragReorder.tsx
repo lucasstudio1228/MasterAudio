@@ -1,4 +1,4 @@
-import { useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 
 // Kéo-thả sắp xếp thứ tự bài (2026-12-01). Chỉ nút cầm ⠿ kéo được — ô nhập lời
 // bên trong hàng vẫn bôi đen/sửa chữ bình thường. Thả lên hàng nào thì bài kéo
@@ -31,11 +31,65 @@ export interface RowDnd {
   grip: ReactNode;
 }
 
+// Tự cuộn khi đang kéo (2026-12-01): đưa chuột gần mép trên/dưới khung đang
+// cuộn → trang tự chạy theo, càng sát mép càng nhanh.
+const EDGE = 90;        // px tính từ mép bắt đầu tự cuộn
+const MAX_SPEED = 28;   // px mỗi khung hình khi chạm sát mép
+
+function scrollables(el: Element | null): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  for (let n = el as HTMLElement | null; n && n !== document.body; n = n.parentElement) {
+    const oy = getComputedStyle(n).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight) out.push(n);
+  }
+  const root = document.scrollingElement as HTMLElement | null;
+  if (root && root.scrollHeight > root.clientHeight) out.push(root);
+  return out;
+}
+
+function useAutoScrollWhileDragging(active: boolean, source: { current: Element | null }) {
+  useEffect(() => {
+    if (!active) return;
+    let y = -1;
+    let target: Element | null = null;
+    let raf = 0;
+    const onOver = (e: globalThis.DragEvent) => { y = e.clientY; target = e.target as Element; };
+    const tick = () => {
+      if (y >= 0) {
+        // Cuộn khung chứa danh sách đang kéo (chuột có thể đang ở thanh cố định
+        // phía dưới, nằm ngoài khung cuộn).
+        for (const box of scrollables(source.current ?? target)) {
+          const isRoot = box === document.scrollingElement;
+          const r = isRoot ? { top: 0, bottom: window.innerHeight } : box.getBoundingClientRect();
+          const top = Math.max(r.top, 0);
+          const bottom = Math.min(r.bottom, window.innerHeight);
+          let dy = 0;
+          if (y < top + EDGE) dy = -MAX_SPEED * Math.min(1, (top + EDGE - y) / EDGE);
+          else if (y > bottom - EDGE) dy = MAX_SPEED * Math.min(1, (y - (bottom - EDGE)) / EDGE);
+          if (dy === 0) break;
+          const before = box.scrollTop;
+          box.scrollTop = before + dy;
+          if (box.scrollTop !== before) break;   // khung này cuộn được → xong
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    document.addEventListener('dragover', onOver);
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener('dragover', onOver);
+    };
+  }, [active, source]);
+}
+
 export function useDragReorder(ids: number[], onCommit: (ids: number[]) => void,
   disabled = false) {
   const [dragId, setDragId] = useState<number | null>(null);
   const [overId, setOverId] = useState<number | null>(null);
   const reset = () => { setDragId(null); setOverId(null); };
+  const sourceEl = useRef<Element | null>(null);
+  useAutoScrollWhileDragging(dragId !== null, sourceEl);
 
   const forRow = (id: number): RowDnd => ({
     rowProps: {
@@ -64,6 +118,7 @@ export function useDragReorder(ids: number[], onCommit: (ids: number[]) => void,
         draggable={!disabled}
         onDragStart={(e) => {
           setDragId(id);
+          sourceEl.current = e.currentTarget;
           e.dataTransfer.effectAllowed = 'move';
           e.dataTransfer.setData('text/plain', String(id));
         }}
