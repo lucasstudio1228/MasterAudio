@@ -51,6 +51,7 @@ from .music_line import lyrics_language
 from .music_director import (
     MusicDirectorError,
     director_signature,
+    genre_preset,
     parse_solo_instruments,
     run_music_director,
 )
@@ -1057,6 +1058,23 @@ def _process(sid: int, page, dry: bool, reopen_page=None, ensure_page_fn=None):
                     **extra_fields,
                 )
                 lyrics = suno_text
+
+            # 2026-12-01: thể loại có cài đặt cố định (vd Blues Rock) → dùng nguyên văn
+            # Style + thông số người dùng chốt, thay cho Style/thông số AI tự nghĩ.
+            preset = genre_preset(project_music_style, project_cover_style)
+            if preset:
+                styles = preset["style"]
+                dynamic_sliders = dict(preset["sliders"])
+                dynamic_max_mode = bool(preset["max_mode"])
+                if preset.get("vocal_gender") and gender != preset["vocal_gender"]:
+                    gender = preset["vocal_gender"]
+                    _mark([sid], "running", None, vocal_gender=gender)
+                _mark([sid], "running", None, suno_style_prompt=styles)
+                log(f"{preset['name']}: dùng Style + thông số cố định đã chốt "
+                    f"(giọng {gender}, Weirdness {dynamic_sliders['weirdness']}%, "
+                    f"Style Influence {dynamic_sliders['style_influence']}%, "
+                    f"Audio Influence {dynamic_sliders['audio_influence']}%, Variety Normal, "
+                    f"Max Mode {'On' if dynamic_max_mode else 'Off'}).")
 
             close_web_ai()            # đóng cửa sổ ChatGPT trước khi sang Suno
             log(f"Styles (AI Music Director): {styles}")

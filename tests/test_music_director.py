@@ -907,6 +907,101 @@ class BatchQueueAndDriverIntegrationTests(unittest.TestCase):
             finally:
                 eng.dispose()
 
+    def test_genre_preset_matches_blues_rock_only(self):
+        from backend.cover.music_director import BLUES_ROCK_STYLE, genre_preset
+
+        for txt in ("Blues Rock", "blues rock ballad", "Classic BLUES-ROCK", ""):
+            with self.subTest(txt=txt):
+                p = genre_preset(txt, "")
+                if txt:
+                    self.assertIsNotNone(p)
+                    self.assertEqual(p["style"], BLUES_ROCK_STYLE)
+                else:
+                    self.assertIsNone(p)
+        self.assertIsNotNone(genre_preset("Ballad", "Blues Rock"))   # khớp cả Cover style
+        for other in ("Blues", "Rock", "Jazz", "Bolero", "Pop Ballad"):
+            self.assertIsNone(genre_preset(other, ""), other)
+        p = genre_preset("Blues Rock")
+        self.assertEqual(p["sliders"], {"weirdness": 30, "style_influence": 80,
+                                        "variety": 1, "audio_influence": 50})
+        self.assertTrue(p["max_mode"])
+        self.assertEqual(p["vocal_gender"], "male")
+        self.assertTrue(BLUES_ROCK_STYLE.startswith("Classic Blues Rock, male vocals"))
+        self.assertTrue(BLUES_ROCK_STYLE.endswith("melancholy lead lines"))
+
+    def test_blues_rock_job_uses_fixed_style_and_params(self):
+        from backend.cover.music_director import BLUES_ROCK_STYLE
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            eng = create_engine(f"sqlite:///{root / 'blues.sqlite'}")
+            try:
+                SQLModel.metadata.create_all(eng)
+                orig, adj = root / "o.mp3", root / "t.wav"
+                for f in (orig, adj):
+                    f.write_bytes(b"audio")
+                raw = "Đêm nay ngoài phố mưa rơi nhẹ nhàng\nNgười ơi xin giữ lấy những phút giây"
+                with Session(eng) as s:
+                    p = Project(name="Blues", music_style="Blues Rock", description="smoky bar")
+                    s.add(p)
+                    s.flush()
+                    s.add(CoverSettings(project_id=p.id))
+                    src = SourceSong(project_id=p.id, position=1, query="b", title="Bài Blues",
+                                     artist="X", vocal_gender="female", featured_instrument="",
+                                     lyrics_text=raw, file_path=str(orig), tempo_file_path=str(adj),
+                                     tempo_factor=4.5, status="done")
+                    s.add(src)
+                    s.commit()
+                    sid = src.id
+
+                ai_out = _make_valid_ai_json(
+                    structured_lyrics=("[Verse 1 - Gritty Vocal]\n"
+                                       "Đêm_nay_ngoài_phố_mưa_rơi_nhẹ_nhàng\n\n"
+                                       "[Chorus - Powerful Vocal]\n"
+                                       "Người_ơi_xin_giữ_lấy_những_phút_giây"),
+                    style="Blues Rock, 78 BPM, female vocals, electric guitar, sung in Vietnamese",
+                    vocal_gender="female", weirdness=40, style_influence=90,
+                    audio_influence=40, variety=0,
+                )
+                web = _FakeWebSession([ai_out])
+                recs: list[dict] = []
+
+                class CapturingDriver:
+                    def __init__(self, page, **_kw):
+                        self.page = page
+                        self.debug_dir = None
+                        self.last_editor_tempo = 32
+
+                    def prepare_cover(self, original, title, lyrics, gender, min_credits, **kw):
+                        recs.append({"gender": gender, "styles": kw.get("styles"),
+                                     "sliders": kw.get("sliders"), "max_mode": kw.get("max_mode")})
+
+                    def save_debug(self, _tag):
+                        return ""
+
+                with mock.patch.object(vconfig, "MEDIA_ROOT", root / "media"), \
+                     mock.patch.object(suno_jobs, "engine", eng), \
+                     mock.patch.object(suno_jobs, "get_workflow", return_value={"semi_manual": False}), \
+                     mock.patch.object(suno_jobs, "CoverDriver", CapturingDriver), \
+                     mock.patch.object(suno_jobs, "_open_director_ai", return_value=web), \
+                     mock.patch("openai.OpenAI", side_effect=AssertionError("không được gọi API")):
+                    suno_jobs._process(sid, "page", dry=True)
+
+                self.assertEqual(len(recs), 1)
+                rec = recs[0]
+                self.assertEqual(rec["styles"], BLUES_ROCK_STYLE)
+                self.assertEqual(rec["gender"], "male")
+                self.assertEqual(rec["sliders"], {"weirdness": 30, "style_influence": 80,
+                                                  "variety": 1, "audio_influence": 50})
+                self.assertIs(rec["max_mode"], True)
+                with Session(eng) as s:
+                    db = s.get(SourceSong, sid)
+                    self.assertEqual(db.suno_style_prompt, BLUES_ROCK_STYLE)
+                    self.assertEqual(db.vocal_gender, "male")
+                    self.assertEqual(db.lyrics_text, raw)
+            finally:
+                eng.dispose()
+
     def test_invalid_ai_song_does_not_halt_remaining_queue(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

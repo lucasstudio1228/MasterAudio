@@ -49,6 +49,41 @@ MAX_STYLE_CHARS = 1000
 MAX_SIMPLE_STYLE_CHARS = 400
 MAX_STYLE_TAG_WORDS = 6
 MAX_STYLE_TAGS = 16
+
+# Cài đặt CỐ ĐỊNH theo thể loại (người dùng chốt 2026-12-01): thể loại khớp thì
+# dùng nguyên văn Style + thông số này, bỏ qua Style/thông số AI tự nghĩ.
+# Style do người dùng tự viết nên được phép dài hơn luật «Style ngắn».
+BLUES_ROCK_STYLE = (
+    "Classic Blues Rock, male vocals in a low, dark lower register, deep, husky, slightly raspy "
+    "and warm; crooning legato phrasing stretches across held notes, with rough breaths and "
+    "drawn-out endings; slow, expressive delivery over a laid-back 85–95 BPM 4/4 groove; "
+    "spacious arrangement, cinematic atmosphere and rich analog textures give it a vintage 70s "
+    "feel; warm, gritty saxophone leads open the song, then trade emotional phrases with powerful "
+    "electric guitar riffs, bends and slow blues solos; deep, groovy bassline, live drums and "
+    "subtle Hammond organ support the raw, soulful, melancholy lead lines"
+)
+GENRE_PRESETS: tuple[dict[str, Any], ...] = (
+    {
+        "name": "Blues Rock",
+        "match": ("blues rock", "blues-rock", "bluesrock"),
+        "style": BLUES_ROCK_STYLE,
+        "vocal_gender": "male",
+        # Variety: 0–4 = Off/Normal/High/Extra/Max → Normal = 1. Audio Influence 50.
+        "sliders": {"weirdness": 30, "style_influence": 80, "variety": 1, "audio_influence": 50},
+        "max_mode": True,
+    },
+)
+
+
+def genre_preset(*genre_texts: str) -> dict[str, Any] | None:
+    """Trả cài đặt cố định nếu thể loại (Music style / Cover style) khớp, không thì None."""
+    hay = " ".join(_fold_ascii(t or "").lower() for t in genre_texts)
+    for preset in GENRE_PRESETS:
+        if any(m in hay for m in preset["match"]):
+            return preset
+    return None
+
+
 MAX_REPAIR_ATTEMPTS = 3
 _FALLBACK_MODEL = "gpt-4o-mini"
 

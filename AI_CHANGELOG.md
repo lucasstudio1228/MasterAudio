@@ -409,3 +409,12 @@
 - **Sau:** Style = thẻ ngắn cách nhau dấu phẩy, ≤ 400 ký tự, ≤ 16 thẻ, mỗi thẻ ≤ 6 từ, không câu văn. Hàm mới `simple_style_problems` (bắt lỗi → AI tự viết lại, tối đa 3 lần) và `simple_style` (ghép thẻ, bỏ trùng, tách vế "and/with" thay vì cắt ngang). Prompt đổi sang `music-director-v3-simple-style` (cache cũ tự vô hiệu), có ví dụ mẫu. Style dự phòng dạng: "Vietnamese Ballad, 68-82 BPM, male vocals, Trumpet solo, warm piano, …". Mô tả bài hát chỉ ghi vào phần analysis.
 - **Kiểm thử:** test_music_director 30/30 OK (thêm 3 test: Style câu văn bị từ chối, Style dự phòng ngắn giữ solo, vòng tự sửa); toàn bộ tool chính 1209 test OK; Cover Audio Tool 232 test OK.
 - **Tồn đọng:** cần khởi động lại tool (khi không có job chạy) để áp dụng. Thẻ trong lời `[...]` không đổi.
+
+## 2026-12-01 — Style + thông số cố định cho thể loại Blues Rock
+- **Yêu cầu:** "riêng thể loại Blues Rock, hãy dùng style này: …" kèm ảnh thông số Suno (Male, Weirdness 30%, Style Influence 80%, Audio Influence 50%, Variety Normal, Duration Auto, Personalize Off) và "max mode on".
+- **Nguyên nhân:** người dùng muốn Blues Rock luôn ra đúng một chất giọng/phối khí đã chốt, không để AI tự nghĩ Style mỗi bài.
+- **File đã đổi:** `backend/cover/music_director.py` (thêm `BLUES_ROCK_STYLE`, `GENRE_PRESETS`, `genre_preset()`), `backend/cover/suno_jobs.py` (áp cài đặt cố định ngay trước khi mở Suno), `tests/test_music_director.py` (+2 test). Đồng bộ sang Cover Audio Tool; sao lưu ở `Trash/backup_blues_preset_20261201/`.
+- **Trước:** Blues Rock dùng Style do AI Music Director viết (thẻ ngắn) và thông số AI chọn.
+- **Sau:** khi Music style hoặc Cover style chứa "Blues Rock": Style = nguyên văn đoạn người dùng đưa (602 ký tự, được miễn luật Style ngắn), giọng Male (ghi đè cả khi bài đặt Female), Weirdness 30, Style Influence 80, Audio Influence 50, Variety Normal (1), Max Mode On. Áp cho cả lần chạy mới, gói đã lưu và chế độ chỉ đổi Tempo. Lời bài hát `[...]` vẫn do AI Music Director làm. Duration vẫn luôn Auto; tool không bật Personalize.
+- **Kiểm thử:** test_music_director 32/32 OK; toàn bộ tool chính 1211 OK; Cover Audio Tool 234 OK.
+- **Tồn đọng:** khởi động lại tool (khi không có job chạy) để áp dụng.
