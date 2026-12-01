@@ -929,9 +929,9 @@ class BatchQueueAndDriverIntegrationTests(unittest.TestCase):
         self.assertTrue(BLUES_ROCK_STYLE.startswith("Classic Blues Rock, male vocals"))
         self.assertTrue(BLUES_ROCK_STYLE.endswith("melancholy lead lines"))
 
-    def test_blues_rock_job_uses_fixed_style_and_params(self):
-        from backend.cover.music_director import BLUES_ROCK_STYLE
-
+    def _run_blues_job(self, original_gender: str, raw: str, swapped_answer: str | None,
+                       director_lyrics: str):
+        """Chạy 1 bài Blues Rock qua pipeline giả (dry). Trả (rec, web, db_row)."""
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             eng = create_engine(f"sqlite:///{root / 'blues.sqlite'}")
@@ -940,14 +940,13 @@ class BatchQueueAndDriverIntegrationTests(unittest.TestCase):
                 orig, adj = root / "o.mp3", root / "t.wav"
                 for f in (orig, adj):
                     f.write_bytes(b"audio")
-                raw = "Đêm nay ngoài phố mưa rơi nhẹ nhàng\nNgười ơi xin giữ lấy những phút giây"
                 with Session(eng) as s:
                     p = Project(name="Blues", music_style="Blues Rock", description="smoky bar")
                     s.add(p)
                     s.flush()
                     s.add(CoverSettings(project_id=p.id))
                     src = SourceSong(project_id=p.id, position=1, query="b", title="Bài Blues",
-                                     artist="X", vocal_gender="female", featured_instrument="",
+                                     artist="X", vocal_gender=original_gender, featured_instrument="",
                                      lyrics_text=raw, file_path=str(orig), tempo_file_path=str(adj),
                                      tempo_factor=4.5, status="done")
                     s.add(src)
@@ -955,15 +954,12 @@ class BatchQueueAndDriverIntegrationTests(unittest.TestCase):
                     sid = src.id
 
                 ai_out = _make_valid_ai_json(
-                    structured_lyrics=("[Verse 1 - Gritty Vocal]\n"
-                                       "Đêm_nay_ngoài_phố_mưa_rơi_nhẹ_nhàng\n\n"
-                                       "[Chorus - Powerful Vocal]\n"
-                                       "Người_ơi_xin_giữ_lấy_những_phút_giây"),
+                    structured_lyrics=director_lyrics,
                     style="Blues Rock, 78 BPM, female vocals, electric guitar, sung in Vietnamese",
                     vocal_gender="female", weirdness=40, style_influence=90,
                     audio_influence=40, variety=0,
                 )
-                web = _FakeWebSession([ai_out])
+                web = _FakeWebSession(([swapped_answer] if swapped_answer else []) + [ai_out])
                 recs: list[dict] = []
 
                 class CapturingDriver:
@@ -973,7 +969,7 @@ class BatchQueueAndDriverIntegrationTests(unittest.TestCase):
                         self.last_editor_tempo = 32
 
                     def prepare_cover(self, original, title, lyrics, gender, min_credits, **kw):
-                        recs.append({"gender": gender, "styles": kw.get("styles"),
+                        recs.append({"lyrics": lyrics, "gender": gender, "styles": kw.get("styles"),
                                      "sliders": kw.get("sliders"), "max_mode": kw.get("max_mode")})
 
                     def save_debug(self, _tag):
@@ -986,21 +982,48 @@ class BatchQueueAndDriverIntegrationTests(unittest.TestCase):
                      mock.patch.object(suno_jobs, "_open_director_ai", return_value=web), \
                      mock.patch("openai.OpenAI", side_effect=AssertionError("không được gọi API")):
                     suno_jobs._process(sid, "page", dry=True)
-
-                self.assertEqual(len(recs), 1)
-                rec = recs[0]
-                self.assertEqual(rec["styles"], BLUES_ROCK_STYLE)
-                self.assertEqual(rec["gender"], "male")
-                self.assertEqual(rec["sliders"], {"weirdness": 30, "style_influence": 80,
-                                                  "variety": 1, "audio_influence": 50})
-                self.assertIs(rec["max_mode"], True)
                 with Session(eng) as s:
                     db = s.get(SourceSong, sid)
-                    self.assertEqual(db.suno_style_prompt, BLUES_ROCK_STYLE)
-                    self.assertEqual(db.vocal_gender, "male")
-                    self.assertEqual(db.lyrics_text, raw)
+                    s.expunge(db)
+                self.assertEqual(len(recs), 1)
+                return recs[0], web, db
             finally:
                 eng.dispose()
+
+    def test_blues_rock_job_uses_fixed_style_and_params(self):
+        from backend.cover.music_director import BLUES_ROCK_STYLE
+
+        raw = "Đêm nay em nhớ anh nhiều lắm\nNgười ơi xin giữ lấy những phút giây"
+        rec, web, db = self._run_blues_job(
+            "male", raw, None,
+            "[Verse 1 - Gritty Vocal]\nĐêm_nay_em_nhớ_anh_nhiều_lắm\n\n"
+            "[Chorus - Powerful Vocal]\nNgười_ơi_xin_giữ_lấy_những_phút_giây")
+        self.assertEqual(rec["styles"], BLUES_ROCK_STYLE)
+        self.assertEqual(rec["gender"], "male")
+        self.assertEqual(rec["sliders"], {"weirdness": 30, "style_influence": 80,
+                                          "variety": 1, "audio_influence": 50})
+        self.assertIs(rec["max_mode"], True)
+        # Bài gốc giọng nam → KHÔNG đổi nhân xưng, không hỏi ChatGPT việc đó
+        self.assertFalse(any("CA SĨ NỮ" in p for p in web.prompts))
+        self.assertIn("em_nhớ_anh", rec["lyrics"])
+        self.assertEqual(db.suno_style_prompt, BLUES_ROCK_STYLE)
+        self.assertEqual(db.vocal_gender, "male")
+        self.assertEqual(db.lyrics_text, raw)
+
+    def test_blues_rock_female_original_swaps_pronouns_for_male_singer(self):
+        raw = "Đêm nay em nhớ anh nhiều lắm\nNgười ơi xin giữ lấy những phút giây"
+        swapped = "Đêm nay anh nhớ em nhiều lắm\nNgười ơi xin giữ lấy những phút giây"
+        rec, web, db = self._run_blues_job(
+            "female", raw, swapped,
+            "[Verse 1 - Gritty Vocal]\nĐêm_nay_anh_nhớ_em_nhiều_lắm\n\n"
+            "[Chorus - Powerful Vocal]\nNgười_ơi_xin_giữ_lấy_những_phút_giây")
+        self.assertIn("CA SĨ NỮ", web.prompts[0])          # hỏi ChatGPT đổi nhân xưng trước
+        self.assertIn("Đêm nay em nhớ anh", web.prompts[0])
+        self.assertIn("Đêm nay anh nhớ em", web.prompts[1])  # Music Director nhận bản đã đổi
+        self.assertEqual(rec["gender"], "male")
+        self.assertIn("anh_nhớ_em", rec["lyrics"])
+        self.assertEqual(db.vocal_gender, "female")          # giọng GỐC giữ nguyên trong DB
+        self.assertEqual(db.lyrics_text, raw)                # lời gốc không bị sửa
 
     def test_invalid_ai_song_does_not_halt_remaining_queue(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1341,6 +1364,40 @@ class ChatGPTWebModelTests(unittest.TestCase):
         sess, logs = self._run(page)
         self.assertFalse(sess._model_ok)
         self.assertIn("Không chọn được model", logs[-1])
+
+
+class PronounSwapTests(unittest.TestCase):
+    def test_rule_swap_keeps_case_and_anh_em_phrase(self):
+        from backend.cover.pronoun_swap import rule_swap
+
+        self.assertEqual(rule_swap("Em yêu anh, anh có biết?"), "Anh yêu em, em có biết?")
+        self.assertEqual(rule_swap("EM nhớ ANH"), "ANH nhớ EM")
+        self.assertEqual(rule_swap("tình anh em mình"), "tình anh em mình")
+        self.assertEqual(rule_swap("không có gì"), "không có gì")
+
+    def test_check_swap_rejects_rewritten_lyrics(self):
+        from backend.cover.pronoun_swap import check_swap
+
+        a = "Em yêu anh\nĐêm nay mưa rơi"
+        self.assertEqual(check_swap(a, "Anh yêu em\nĐêm nay mưa rơi"), "")
+        self.assertIn("số dòng", check_swap(a, "Anh yêu em"))
+        self.assertIn("số tiếng", check_swap(a, "Anh yêu em nhiều\nĐêm nay mưa rơi"))
+        self.assertIn("quá nhiều", check_swap(a, "Tôi thương cô\nSáng mai nắng lên"))
+
+    def test_bad_ai_answer_falls_back_to_rule(self):
+        from backend.cover.pronoun_swap import lyrics_for_male_singer
+
+        logs: list[str] = []
+        out = lyrics_for_male_singer("Em chờ anh\nMãi thôi", ask=lambda _p: "Lời mới hoàn toàn khác hẳn",
+                                     log=logs.append)
+        self.assertEqual(out, "Anh chờ em\nMãi thôi")
+        self.assertTrue(any("không đạt" in m for m in logs))
+
+        def boom(_p):
+            raise RuntimeError("web lỗi")
+        self.assertEqual(lyrics_for_male_singer("Em chờ anh", ask=boom), "Anh chờ em")
+        self.assertEqual(lyrics_for_male_singer("Em chờ anh",
+                                                ask=lambda _p: "```\nAnh chờ em\n```"), "Anh chờ em")
 
 
 if __name__ == "__main__":

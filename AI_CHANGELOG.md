@@ -418,3 +418,12 @@
 - **Sau:** khi Music style hoặc Cover style chứa "Blues Rock": Style = nguyên văn đoạn người dùng đưa (602 ký tự, được miễn luật Style ngắn), giọng Male (ghi đè cả khi bài đặt Female), Weirdness 30, Style Influence 80, Audio Influence 50, Variety Normal (1), Max Mode On. Áp cho cả lần chạy mới, gói đã lưu và chế độ chỉ đổi Tempo. Lời bài hát `[...]` vẫn do AI Music Director làm. Duration vẫn luôn Auto; tool không bật Personalize.
 - **Kiểm thử:** test_music_director 32/32 OK; toàn bộ tool chính 1211 OK; Cover Audio Tool 234 OK.
 - **Tồn đọng:** khởi động lại tool (khi không có job chạy) để áp dụng.
+
+## 2026-12-01 — Blues Rock: bài gốc giọng nữ → đổi nhân xưng cho giọng nam hát
+- **Yêu cầu:** "sử dụng giọng Male thì cần biết bài hát đó nguyên bản giới tính nào hát, nếu là nam thì giữ nguyên, nếu là nữ thì chuyển nhân xưng để hợp lý hoá việc giọng ca nam hát".
+- **Nguyên nhân:** cài đặt Blues Rock ép giọng Male; bài gốc nữ hát («em yêu anh») để nam hát sẽ sai xưng hô. Bản trước còn ghi đè giọng gốc trong DB thành male → mất thông tin bài gốc.
+- **File đã đổi:** `backend/cover/pronoun_swap.py` (mới), `backend/cover/suno_jobs.py`, `tests/test_music_director.py` (+5 test). Đồng bộ sang Cover Audio Tool; sao lưu ở `Trash/backup_blues_preset_20261201/` và `Cover Audio Tool/Trash/backup_pronoun_20261201/`.
+- **Trước:** Blues Rock luôn Male, lời giữ nguyên xưng hô bài gốc; `vocal_gender` trong DB bị đổi thành male.
+- **Sau:** giọng gốc (AI đoán hoặc người dùng chọn ở tab ②) giữ nguyên trong DB. Gốc nam → giữ lời. Gốc nữ → hỏi ChatGPT web chỉ đổi xưng hô/từ chỉ giới (em↔anh, cô gái↔chàng trai…), kiểm tra cùng số dòng + số tiếng mỗi dòng + đổi ≤ 35% số tiếng; không đạt/lỗi → đổi «anh»↔«em» theo luật (giữ cụm «anh em»). Bản đã đổi đưa vào AI Music Director; `lyrics_text` gốc không bị sửa. Chữ ký cache có đánh dấu «female->male». Không áp cho bài song ca, bài chưa rõ giọng, hoặc chế độ bài mới lời AI.
+- **Kiểm thử:** test_music_director 36/36 OK; toàn bộ tool chính 1215 OK; Cover Audio Tool 238 OK.
+- **Tồn đọng:** khởi động lại tool khi không có job chạy.

@@ -951,6 +951,18 @@ def _process(sid: int, page, dry: bool, reopen_page=None, ensure_page_fn=None):
 
             selected_solos = parse_solo_instruments(
                 featured_instrument, creative_instrument=project_creative_instrument)
+            # 2026-12-01: thể loại có giọng cố định (vd Blues Rock = Male). Giữ nguyên
+            # giọng GỐC trong src.vocal_gender; bài gốc nữ hát → đổi nhân xưng cho nam hát.
+            preset = genre_preset(project_music_style, project_cover_style)
+            swap_to_male = False
+            if preset and preset.get("vocal_gender") in ("male", "female"):
+                swap_to_male = (preset["vocal_gender"] == "male" and gender == "female"
+                                and not original_mode)
+                if gender != preset["vocal_gender"]:
+                    log(f"{preset['name']}: dùng giọng {preset['vocal_gender']} cố định "
+                        f"(bài gốc: {gender or 'chưa rõ'})"
+                        + (" → đổi nhân xưng cho giọng nam hát." if swap_to_male else "."))
+                gender = preset["vocal_gender"]
             md_sig = director_signature(
                 lyrics_text=lyrics,
                 music_style=project_music_style,
@@ -958,7 +970,7 @@ def _process(sid: int, page, dry: bool, reopen_page=None, ensure_page_fn=None):
                 music_line=project_music_line,
                 lyrics_lang=lyrics_lang,
                 description=project_description,
-                vocal_gender=gender,
+                vocal_gender="female->male" if swap_to_male else gender,
                 featured_instrument=featured_instrument,
             )
             # Gói AI đã lưu (ChatGPT web, hoặc API cũ trước 2026-11-30) vẫn dùng lại được.
@@ -1015,8 +1027,12 @@ def _process(sid: int, page, dry: bool, reopen_page=None, ensure_page_fn=None):
                 log("AI Music Director: dùng lại gói cấu trúc Lyrics & Styles đã lưu "
                     "(lời bài hát và cấu hình không đổi).")
             else:
+                director_lyrics = lyrics
+                if swap_to_male:
+                    from .pronoun_swap import lyrics_for_male_singer
+                    director_lyrics = lyrics_for_male_singer(lyrics, ask=web_ask, log=log)
                 director_res = run_music_director(
-                    original_lyrics=lyrics,
+                    original_lyrics=director_lyrics,
                     music_style=project_music_style,
                     description=project_description,
                     cover_style=project_cover_style,
@@ -1061,14 +1077,11 @@ def _process(sid: int, page, dry: bool, reopen_page=None, ensure_page_fn=None):
 
             # 2026-12-01: thể loại có cài đặt cố định (vd Blues Rock) → dùng nguyên văn
             # Style + thông số người dùng chốt, thay cho Style/thông số AI tự nghĩ.
-            preset = genre_preset(project_music_style, project_cover_style)
+            # (preset tính ở trên; giọng gốc trong DB giữ nguyên để biết có cần đổi nhân xưng.)
             if preset:
                 styles = preset["style"]
                 dynamic_sliders = dict(preset["sliders"])
                 dynamic_max_mode = bool(preset["max_mode"])
-                if preset.get("vocal_gender") and gender != preset["vocal_gender"]:
-                    gender = preset["vocal_gender"]
-                    _mark([sid], "running", None, vocal_gender=gender)
                 _mark([sid], "running", None, suno_style_prompt=styles)
                 log(f"{preset['name']}: dùng Style + thông số cố định đã chốt "
                     f"(giọng {gender}, Weirdness {dynamic_sliders['weirdness']}%, "
