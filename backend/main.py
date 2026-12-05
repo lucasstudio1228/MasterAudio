@@ -22,6 +22,7 @@ from backend.routers.tasks import router as tasks_router        # noqa: E402
 from backend.routers.storage import router as storage_router    # noqa: E402
 from backend.routers.cover import router as cover_router        # noqa: E402
 from backend.routers.sources import router as sources_router    # noqa: E402
+from backend.routers.browser import router as browser_router    # noqa: E402
 from backend.stem_job_manager import stem_job_manager           # noqa: E402
 from backend.video.job_manager import video_job_manager         # noqa: E402
 
@@ -127,6 +128,7 @@ app.include_router(tasks_router)     # thanh tác vụ toàn cục (chỉ đọc
 app.include_router(storage_router)   # dung lượng + dọn dữ liệu thừa
 app.include_router(cover_router)     # Tool Cover: lời bài hát, căn lời AI
 app.include_router(sources_router)   # Tool Cover: tab ① tải nhạc gốc nhaccuatui
+app.include_router(browser_router)   # Ẩn/Hiện trình duyệt tự động + popup cần xử lý
 
 
 @app.get("/api/health")

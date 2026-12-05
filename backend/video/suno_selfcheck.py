@@ -262,6 +262,13 @@ def run_login_and_check(project_id: int, progress_cb: Callable[[str, float], Non
 
     selectors = vconfig.get_selectors("suno")
     progress_cb("Đang mở trình duyệt Suno (profile riêng)…", 5.0)
+    # Cửa sổ này để NGƯỜI DÙNG tự đăng nhập → chuyển sang chế độ Hiện
+    # (bấm «🙈 Ẩn trình duyệt» ở thanh dưới khi xong).
+    try:
+        from . import browser_visibility
+        browser_visibility.set_hidden(False)
+    except Exception:
+        pass
 
     with BrowserSession(headless=False,
                         profile_dir=vconfig.SUNO_PROFILE_DIR) as bs:

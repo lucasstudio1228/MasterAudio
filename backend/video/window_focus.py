@@ -97,9 +97,11 @@ def _force_foreground(hwnd: int) -> bool:
     return ok
 
 
-def raise_page_window(page) -> str:
+def raise_page_window(page, reason: str = "") -> str:
     """Đưa cửa sổ chứa `page` lên trên cùng. Trả "foreground" | "flashed" |
-    "tab-only" (không tìm được cửa sổ / không phải Windows). Không bao giờ ném lỗi."""
+    "tab-only" (không tìm được cửa sổ / không phải Windows) | "hidden" (người
+    dùng đang để trình duyệt ẨN → chỉ báo popup trên giao diện tool, không tự
+    bật cửa sổ). Không bao giờ ném lỗi."""
     try:
         page.bring_to_front()
     except Exception:
@@ -125,6 +127,13 @@ def raise_page_window(page) -> str:
                 page.evaluate(_UNMARK_JS, [mark, old])
             except Exception:
                 pass
+    try:
+        from backend.video import browser_visibility as _bv
+        if _bv.is_hidden() and (not hwnd or _bv.is_offscreen(hwnd)):
+            _bv.notify_attention(reason)
+            return "hidden"
+    except Exception:
+        pass
     if not hwnd:
         return "tab-only"
     try:

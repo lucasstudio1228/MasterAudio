@@ -51,25 +51,30 @@ MAX_STYLE_TAG_WORDS = 6
 MAX_STYLE_TAGS = 16
 
 # Cài đặt CỐ ĐỊNH theo thể loại (người dùng chốt 2026-12-01): thể loại khớp thì
-# dùng nguyên văn Style + thông số này, bỏ qua Style/thông số AI tự nghĩ.
-# Style do người dùng tự viết nên được phép dài hơn luật «Style ngắn».
-BLUES_ROCK_STYLE = (
-    "Classic Blues Rock, male vocals in a low, dark lower register, deep, husky, slightly raspy "
-    "and warm; crooning legato phrasing stretches across held notes, with rough breaths and "
-    "drawn-out endings; slow, expressive delivery over a laid-back 85–95 BPM 4/4 groove; "
-    "spacious arrangement, cinematic atmosphere and rich analog textures give it a vintage 70s "
-    "feel; warm, gritty saxophone leads open the song, then trade emotional phrases with powerful "
-    "electric guitar riffs, bends and slow blues solos; deep, groovy bassline, live drums and "
-    "subtle Hammond organ support the raw, soulful, melancholy lead lines"
+# dùng Style + thông số này, bỏ qua Style/thông số AI tự nghĩ.
+# 2026-12-05: beat/trống/bass đánh dồn, lệch nhịp; giọng ngọng, mất tiếng → Style
+# Blues Rock viết lại thành thẻ ngắn: MỘT con số BPM, nhịp đều, trống/bass gọn,
+# giọng rõ chữ. Bỏ husky/raspy/rough breaths/drawn-out/laid-back/trade phrases/
+# live drums/slow blues solos (bản cũ: Trash/backup_style_20261205/music_director.py).
+# BPM / «sung in …» / thẻ solo lấy từ Style AI vừa viết cho bài — xem preset_style().
+BLUES_ROCK_DEFAULT_BPM = 90
+BLUES_ROCK_STYLE_TAGS = (
+    "blues rock", "{bpm} BPM", "steady 4/4", "tight simple drums", "bass locked to kick",
+    "electric guitar", "warm Hammond organ", "subtle saxophone", "vintage 70s analog",
+    "soulful melancholy", "male baritone vocal", "clear diction", "strong full voice",
 )
+BLUES_ROCK_STYLE = ", ".join(BLUES_ROCK_STYLE_TAGS).replace("{bpm}", str(BLUES_ROCK_DEFAULT_BPM))
 GENRE_PRESETS: tuple[dict[str, Any], ...] = (
     {
         "name": "Blues Rock",
         "match": ("blues rock", "blues-rock", "bluesrock"),
         "style": BLUES_ROCK_STYLE,
+        "style_tags": BLUES_ROCK_STYLE_TAGS,
+        "default_bpm": BLUES_ROCK_DEFAULT_BPM,
         "vocal_gender": "male",
-        # Variety: 0–4 = Off/Normal/High/Extra/Max → Normal = 1. Audio Influence 50.
-        "sliders": {"weirdness": 30, "style_influence": 80, "variety": 1, "audio_influence": 50},
+        # Variety: 0–4 = Off/Normal/High/Extra/Max → Normal = 1.
+        # 2026-12-05: Weirdness thấp + Audio Influence cao → bám nhịp bài gốc.
+        "sliders": {"weirdness": 12, "style_influence": 65, "variety": 1, "audio_influence": 65},
         "max_mode": True,
     },
 )
@@ -82,6 +87,34 @@ def genre_preset(*genre_texts: str) -> dict[str, Any] | None:
         if any(m in hay for m in preset["match"]):
             return preset
     return None
+
+
+def preset_style(preset: dict[str, Any], ai_style: str = "") -> str:
+    """Style cố định của thể loại, điền MỘT con số BPM + ngôn ngữ + thẻ solo lấy từ
+    Style AI vừa viết cho bài này (để BPM gần bài gốc, solo người dùng chọn vẫn có)."""
+    tags = preset.get("style_tags")
+    if not tags:
+        return str(preset.get("style") or "")
+    ai_tags = [t.strip() for t in str(ai_style or "").split(",") if t.strip()]
+    bpm = int(preset.get("default_bpm") or 90)
+    for t in ai_tags:
+        m = re.search(r"(\d{2,3})\s*bpm", _single_bpm_text(t), flags=re.I)
+        if m and 50 <= int(m.group(1)) <= 160:
+            bpm = int(m.group(1))
+            break
+    out = [t.replace("{bpm}", str(bpm)) for t in tags]
+    solo_tags = [t for t in ai_tags if re.search(r"\bsolo\b", t, flags=re.I)
+                 and not re.search(r"\b(?:no|without)\b", t, flags=re.I)]
+    sung = next((t for t in ai_tags if t.casefold().startswith("sung in ")), "")
+    if solo_tags:
+        # Nhạc cụ đã có thẻ solo → bỏ thẻ nhạc cụ trùng («subtle saxophone»…).
+        solo_words = {w for s in solo_tags for w in _fold_ascii(s).split()} - {"solo", "electric"}
+        out = [t for i, t in enumerate(out)
+               if i < 5 or not (set(_fold_ascii(t).split()) & solo_words)]
+        out[5:5] = solo_tags          # đầu nhóm nhạc cụ chính
+    if sung:
+        out.append(sung)
+    return simple_style(out)
 
 
 MAX_REPAIR_ATTEMPTS = 3
@@ -712,6 +745,176 @@ def simple_style(tags: list[str]) -> str:
     return ", ".join(out)
 
 
+# ── Chống beat/trống/bass đánh dồn, lệch nhịp + giọng ngọng, mất tiếng ──
+# (người dùng báo 2026-12-05). Style: MỘT con số BPM, nhịp đều, trống/bass gọn,
+# giọng rõ chữ — bỏ thẻ khiến Suno chơi lỏng nhịp / hát hơi, khàn, nuốt chữ.
+# Exclude: chặn sẵn các lỗi nhịp & lỗi giọng. Thanh trượt: kẹp vào vùng an toàn.
+SAFE_SLIDERS: dict[str, tuple[int, int, int]] = {
+    # tên: (thấp nhất, cao nhất, mặc định khi AI bỏ trống)
+    "weirdness": (10, 15, 12),
+    "style_influence": (60, 70, 65),
+    "audio_influence": (60, 70, 65),
+}
+_RISKY_STYLE_PHRASES = (
+    "laid-back", "laid back", "loose", "jam", "jams", "jamming", "live jam", "rubato",
+    "free tempo", "tempo changes", "behind the beat", "trade phrases", "trading phrases",
+    "call-and-response", "call and response", "breathy", "airy vocals", "raspy", "husky",
+    "gravelly", "whisper", "whispered", "whispery", "drawn-out", "drawn out",
+    "rough breaths", "croon", "crooning", "mumbled", "slurred", "ghost notes",
+    "improvised", "improvisation", "busy drums", "drum fills",
+)
+STEADY_EXCLUDES = (
+    "drum fills", "busy drums", "syncopated bass", "tempo changes", "rubato", "off-beat",
+    "breathy vocals", "raspy vocals", "mumbled vocals", "slurred vocals", "whisper",
+    "autotune", "instrumental solo", "long intro",
+)
+# Thể loại cần nhịp nghịch / off-beat làm nền → không chặn 2 thẻ đó.
+_SYNCOPATED_GENRE_WORDS = (
+    "house", "edm", "dance", "remix", "vietmix", "tropical", "r&b", "rnb", "soul", "funk",
+    "jazz", "reggae", "latin", "bossa", "disco", "hip hop", "hip-hop", "rap", "trap", "ska",
+)
+_DANCE_GENRE_WORDS = ("house", "edm", "dance", "remix", "vietmix", "tropical", "disco")
+MAX_EXCLUDE_TAGS = 18
+MAX_EXCLUDE_CHARS = 300
+
+
+def _single_bpm_text(text: str) -> str:
+    """«85–95 BPM» / «85 to 95 BPM» → «90 BPM» (Suno cần MỘT con số tempo)."""
+    def mid(m: re.Match) -> str:
+        a, b = int(m.group(1)), int(m.group(2))
+        return f"{round((a + b) / 2)} BPM"
+
+    return re.sub(r"(\d{2,3})\s*(?:-|–|—|~|to)\s*(\d{2,3})\s*bpm\b", mid, text or "",
+                  flags=re.I)
+
+
+_EMPTY_AFTER_STRIP = {"", "groove", "feel", "vibe", "phrasing", "delivery", "drums", "beat",
+                      "rhythm", "pocket", "tempo", "style", "and", "with", "endings", "notes"}
+
+
+def _strip_risky_words(tag: str, genre: str) -> str:
+    """Gỡ từ rủi ro khỏi thẻ: «husky male vocals» → «male vocals»; thẻ chỉ còn
+    chữ chung chung («laid-back groove» → «groove») thì bỏ hẳn (trả "")."""
+    out = tag
+    for p in sorted(_RISKY_STYLE_PHRASES, key=len, reverse=True):
+        if _contains_phrase(out, p) and not _contains_phrase(genre, p):
+            out = re.sub(rf"(?<![a-z0-9]){re.escape(p)}(?![a-z0-9])", " ", out, flags=re.I)
+    if out == tag:
+        return tag
+    out = re.sub(r"^(?:\s|and|with|&)+|(?:\s|and|with|&)+$", "", " ".join(out.split()),
+                 flags=re.I)
+    return "" if out.casefold() in _EMPTY_AFTER_STRIP else out
+
+
+def steady_style(style: str, *, requested_genre: str = "", bpm_hint: Any = None,
+                 allow_insert: bool = True) -> str:
+    """Viết lại Style cho nhịp đều + giọng rõ: bỏ thẻ rủi ro, gộp khoảng BPM thành
+    một số, thêm thẻ nhịp đều / giọng rõ chữ nếu thiếu (rồi bớt thẻ phụ cuối cho
+    vừa 400 ký tự / 16 thẻ). ``allow_insert=False``: chỉ bỏ/sửa, không thêm."""
+    genre = requested_genre or ""
+    tags = [t.strip() for t in _single_bpm_text(style).split(",") if t.strip()]
+    tags = [s for s in (_strip_risky_words(t, genre) for t in tags) if s]
+    bpm_seen = False
+    kept: list[str] = []
+    for t in tags:                      # chỉ giữ MỘT thẻ BPM
+        if re.search(r"\bbpm\b", t, flags=re.I):
+            if bpm_seen:
+                continue
+            bpm_seen = True
+        kept.append(t)
+    tags = kept
+    if not allow_insert or not tags:
+        return ", ".join(tags)
+
+    added: set[str] = set()
+    try:
+        hint = int(bpm_hint) if bpm_hint is not None else 0
+    except (TypeError, ValueError):
+        hint = 0
+    if not bpm_seen and 40 <= hint <= 220:
+        tags.insert(1, f"{hint} BPM")
+        added.add(f"{hint} BPM")
+    bpm_idx = next((i for i, t in enumerate(tags) if re.search(r"\bbpm\b", t, flags=re.I)), 0)
+    joined = ", ".join(tags)
+    folded_genre = _fold_ascii(genre)
+    groove: list[str] = []
+    if not re.search(r"\bsteady\b|four-on-the-floor", joined, flags=re.I):
+        if any(w in folded_genre for w in _DANCE_GENRE_WORDS):
+            groove.append("steady four-on-the-floor")
+        elif re.search(r"\b(?:3/4|6/8|12/8)\b", joined):
+            groove.append("steady beat")
+        else:
+            groove.append("steady 4/4")
+    if not re.search(r"\btight\b", joined, flags=re.I):
+        groove.append("tight simple drums")
+    if not re.search(r"\blocked\b", joined, flags=re.I):
+        groove.append("bass locked to kick")
+    tags[bpm_idx + 1:bpm_idx + 1] = groove
+    added.update(groove)
+
+    vocal: list[str] = []
+    if not re.search(r"\bdiction\b", joined, flags=re.I):
+        vocal.append("clear diction")
+    if not re.search(r"\b(?:full|strong|powerful)\s+(?:voice|vocals?)\b", joined, flags=re.I):
+        vocal.append("strong full voice")
+    sung_idx = next((i for i, t in enumerate(tags) if t.casefold().startswith("sung in ")), len(tags))
+    tags[sung_idx:sung_idx] = vocal
+    added.update(vocal)
+
+    def protected(i: int, t: str) -> bool:
+        low = t.casefold()
+        return (i == 0 or t in added or "bpm" in low or "solo" in low or "vocal" in low
+                or "voice" in low or "singer" in low or low.startswith("sung in "))
+
+    while (len(", ".join(tags)) > MAX_SIMPLE_STYLE_CHARS or len(tags) > MAX_STYLE_TAGS):
+        drop = next((i for i in range(len(tags) - 1, -1, -1) if not protected(i, tags[i])), None)
+        if drop is None:
+            break
+        tags.pop(drop)
+    return ", ".join(tags)
+
+
+def steady_excludes(exclude: str, *, style: str = "", requested_genre: str = "",
+                    selected_solo_instruments: list[str] | None = None) -> str:
+    """Exclude chuẩn: các lỗi nhịp/giọng đặt trước, rồi thẻ riêng của bài do AI viết.
+    Thẻ mặc định không bao giờ chặn thể loại, nhạc cụ solo đã chọn hay chữ có trong Style."""
+    solos = list(selected_solo_instruments or [])
+    genre_fold = _fold_ascii(requested_genre or "")
+    defaults = list(STEADY_EXCLUDES)
+    if any(w in genre_fold for w in _SYNCOPATED_GENRE_WORDS):
+        defaults = [d for d in defaults if d not in ("syncopated bass", "off-beat")]
+    solo_words: set[str] = set()
+    for s in solos:
+        canon, aliases = canonicalize_instrument(s)
+        for name in (canon, *aliases):
+            for w in _fold_ascii(name).split():
+                if w not in ("electric", "acoustic", "classical", "lead"):
+                    solo_words.add(w.rstrip("s"))
+
+    def default_ok(item: str) -> bool:
+        f = _fold_ascii(item)
+        if solos and "solo" in f:
+            return False
+        if any(w.rstrip("s") in solo_words for w in f.split()):
+            return False
+        if _contains_phrase(style, item) or _contains_phrase(requested_genre, item):
+            return False
+        return f != genre_fold
+
+    ai_items = [t.strip() for t in _clean_exclude_styles(exclude).split(",") if t.strip()]
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in [*[d for d in defaults if default_ok(d)], *ai_items]:
+        key = _fold_ascii(item)
+        if not key or key in seen:
+            continue
+        if len(out) >= MAX_EXCLUDE_TAGS or len(", ".join([*out, item])) > MAX_EXCLUDE_CHARS:
+            continue
+        seen.add(key)
+        out.append(item)
+    return ", ".join(out)
+
+
 def _style_without_negations(style: str) -> str:
     """Loại bỏ các cụm phủ định 'no ... solo' / 'without ... solo' trước khi dò solo dương tính."""
     return re.sub(
@@ -835,6 +1038,17 @@ def validate_director_package(
     exclude_clean = unicodedata.normalize(
         "NFC", " ".join(exclude_styles.replace("\r", " ").replace("\n", " ").split())
     )
+    # 2026-12-05: nhịp đều + giọng rõ chữ (xem steady_style / steady_excludes).
+    if style_clean:
+        md_in = payload.get("music_direction") if isinstance(payload.get("music_direction"), dict) else {}
+        style_clean = steady_style(
+            style_clean, requested_genre=requested_genre, bpm_hint=md_in.get("bpm"),
+            allow_insert=len(style_clean) <= MAX_SIMPLE_STYLE_CHARS
+            and not simple_style_problems(style_clean))
+    exclude_clean = steady_excludes(
+        exclude_clean, style=_style_without_negations(style_clean),
+        requested_genre=requested_genre,
+        selected_solo_instruments=selected_solo_instruments)
 
     # ── 2. Giới hạn ký tự cứng (không truncate) ──
     if len(lyrics) > MAX_LYRICS_CHARS:
@@ -1022,6 +1236,16 @@ def validate_director_package(
     )
     variety = _coerce_optional_int(suno.get("variety"), "suno.variety", 0, 4, errors)
 
+    # 2026-12-05: kẹp vào vùng an toàn — Weirdness cao / Audio Influence thấp làm
+    # Suno chơi lệch nhịp bài gốc và hát nuốt chữ.
+    def _safe(name: str, value: int | None) -> int:
+        lo, hi, default = SAFE_SLIDERS[name]
+        return default if value is None else max(lo, min(hi, value))
+
+    weirdness = _safe("weirdness", weirdness)
+    style_influence = _safe("style_influence", style_influence)
+    audio_influence = _safe("audio_influence", audio_influence)
+
     raw_gender = suno.get("vocal_gender")
     norm_gender: str | None
     if raw_gender is None or str(raw_gender).strip().lower() in ("", "auto", "null"):
@@ -1185,8 +1409,9 @@ def build_local_director_package(
             compact_blocks.append("\n".join([short_tag, *rest]))
         structured = "\n\n".join(compact_blocks)
 
-    bpm_text = prof["bpm"] if prof else "76 BPM"
-    groove_text = prof["groove"] if prof else "expressive organic rhythm and natural phrasing"
+    bpm_text = _single_bpm_text(prof["bpm"]) if prof else "76 BPM"
+    # 2026-12-05: nhịp đều, trống/bass gọn (thẻ nhịp thêm ở steady_style khi kiểm tra).
+    groove_text = "steady 4/4"
     music_text = prof["music"] if prof else "authentic genre instrumentation and rich harmonic voicings"
     mix_text = prof["mix"] if prof else "warm spacious vocal-forward production"
 
@@ -1212,27 +1437,18 @@ def build_local_director_package(
         voice_phrase,
         *solo_tags,
         *_first_items(music_text, 3),
-        *_first_items(groove_text, 1),
         f"sung in {lang}",
-        *_first_items(mix_text, 1),
     ])
 
     # Xây dựng Exclude Styles động, không mâu thuẫn với thể loại hoặc nhạc cụ solo.
-    base_excludes = [
-        "instrumental only",
-        "muffled vocals",
-        "slurred pronunciation",
-        "off-key singing",
-        "muddy mix",
-        "harsh clipping",
-    ]
+    # 2026-12-05: lỗi nhịp/giọng chung (STEADY_EXCLUDES) được steady_excludes() thêm
+    # khi kiểm tra; ở đây chỉ thêm vài thẻ riêng của thể loại.
+    base_excludes = ["instrumental only", "muddy mix"]
     gf = _fold_ascii(genre_label)
     if not any(x in gf for x in ("house", "edm", "remix", "vietmix", "dance")):
-        base_excludes.extend(["edm festival drop", "hardstyle kick"])
+        base_excludes.append("edm drop")
     if "metal" not in gf and "rock" not in gf:
         base_excludes.append("heavy metal screaming")
-    if not solos:
-        base_excludes.extend(["extended instrumental break", "long intro", "long outro"])
 
     # Lọc an toàn để không bao giờ chứa từ khóa mâu thuẫn với nhạc cụ solo hoặc genre.
     safe_excludes: list[str] = []
@@ -1243,19 +1459,10 @@ def build_local_director_package(
             continue
         safe_excludes.append(item)
 
-    # Tính thông số Suno phù hợp thể loại.
-    if "bolero" in gf:
-        weirdness, style_inf, audio_inf = 20, 88, 52
-    elif "blues" in gf or "rock" in gf:
-        weirdness, style_inf, audio_inf = 35, 88, 48
-    elif "r&b" in gf or "rnb" in gf or "soul" in gf:
-        weirdness, style_inf, audio_inf = 35, 84, 48
-    elif "jazz" in gf:
-        weirdness, style_inf, audio_inf = 40, 84, 45
-    elif any(x in gf for x in ("house", "remix", "vietmix", "edm")):
-        weirdness, style_inf, audio_inf = 25, 85, 45
-    else:
-        weirdness, style_inf, audio_inf = 24, 82, 50
+    # Thông số Suno (2026-12-05): mọi thể loại dùng vùng an toàn — bám nhịp bài gốc,
+    # giọng rõ chữ (Weirdness 12, Style Influence 65, Audio Influence 65).
+    weirdness, style_inf, audio_inf = (SAFE_SLIDERS[k][2] for k in
+                                       ("weirdness", "style_influence", "audio_influence"))
 
     bpm_num_match = re.search(r"(\d{2,3})", bpm_text)
     bpm_num = int(bpm_num_match.group(1)) if bpm_num_match else 76

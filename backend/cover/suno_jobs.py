@@ -53,6 +53,7 @@ from .music_director import (
     director_signature,
     genre_preset,
     parse_solo_instruments,
+    preset_style,
     run_music_director,
 )
 from .style_prompt import (enforce_vocal_first_styles, generate_cover_styles,
@@ -219,7 +220,7 @@ def _beep_human(on_human, drv=None):
         if drv is not None:
             try:
                 from backend.video.window_focus import raise_page_window
-                raise_page_window(drv.page)
+                raise_page_window(drv.page, msg)
             except Exception:
                 pass
         on_human(msg)
@@ -1081,7 +1082,8 @@ def _process(sid: int, page, dry: bool, reopen_page=None, ensure_page_fn=None):
             # Style + thông số người dùng chốt, thay cho Style/thông số AI tự nghĩ.
             # (preset tính ở trên; giọng gốc trong DB giữ nguyên để biết có cần đổi nhân xưng.)
             if preset:
-                styles = preset["style"]
+                # 2026-12-05: Style cố định + BPM/ngôn ngữ/solo lấy từ Style AI của bài.
+                styles = preset_style(preset, styles)
                 dynamic_sliders = dict(preset["sliders"])
                 dynamic_max_mode = bool(preset["max_mode"])
                 _mark([sid], "running", None, suno_style_prompt=styles)

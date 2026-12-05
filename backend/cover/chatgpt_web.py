@@ -304,7 +304,7 @@ class ChatGPTWebSession:
         self._log(msg)
         try:
             from backend.video.window_focus import raise_page_window
-            raise_page_window(self.page)
+            raise_page_window(self.page, msg)
         except Exception:
             pass
         try:

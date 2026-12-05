@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import Sidebar from './Sidebar';
 import TaskBar from './TaskBar';
+import { BrowserAlertPopup } from './BrowserControl';
 import { SettingsModal } from '../settings/SettingsModal';
 import { useSettings } from '../../api/settings';
 
@@ -45,6 +46,7 @@ export default function AppShell({ title, actions, children }: Props) {
       </div>
       {/* Luôn hiện tác vụ đang chạy dù đang xem project nào */}
       <TaskBar />
+      <BrowserAlertPopup />
 
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>

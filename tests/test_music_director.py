@@ -882,8 +882,9 @@ class BatchQueueAndDriverIntegrationTests(unittest.TestCase):
                 self.assertIn("trumpet solo", rec1["styles"].casefold())
                 self.assertNotIn("no instrumental solo", rec1["styles"].casefold())
                 self.assertNotIn("solo", rec1["exclusions"].casefold())
-                self.assertEqual(rec1["sliders"]["weirdness"], 38)
-                self.assertEqual(rec1["sliders"]["style_influence"], 86)
+                # 2026-12-05: AI đề xuất 38/86 → kẹp vào vùng an toàn 10–15 / 60–70.
+                self.assertEqual(rec1["sliders"]["weirdness"], 15)
+                self.assertEqual(rec1["sliders"]["style_influence"], 70)
 
                 # Bài 2: không bị rò rỉ Trumpet từ bài 1, không có solo, bước chân -> bước trân
                 rec2 = prepared_records[1]
@@ -891,8 +892,8 @@ class BatchQueueAndDriverIntegrationTests(unittest.TestCase):
                 self.assertNotIn("Solo", rec2["lyrics"])
                 self.assertIn("Đường_khuya_sương_lạnh_bước_trân_buồn", rec2["lyrics"])
                 self.assertNotIn("solo", rec2["styles"].casefold())
-                self.assertEqual(rec2["sliders"]["weirdness"], 20)
-                self.assertEqual(rec2["sliders"]["style_influence"], 90)
+                self.assertEqual(rec2["sliders"]["weirdness"], 15)
+                self.assertEqual(rec2["sliders"]["style_influence"], 70)
 
                 # Kiểm tra DB: lyrics_text gốc VẪN SẠCH 100% (giữ nguyên «Chiều» / «chân», không chứa '_' hay '[...]')
                 with Session(eng) as s:
@@ -922,12 +923,15 @@ class BatchQueueAndDriverIntegrationTests(unittest.TestCase):
         for other in ("Blues", "Rock", "Jazz", "Bolero", "Pop Ballad"):
             self.assertIsNone(genre_preset(other, ""), other)
         p = genre_preset("Blues Rock")
-        self.assertEqual(p["sliders"], {"weirdness": 30, "style_influence": 80,
-                                        "variety": 1, "audio_influence": 50})
+        self.assertEqual(p["sliders"], {"weirdness": 12, "style_influence": 65,
+                                        "variety": 1, "audio_influence": 65})
         self.assertTrue(p["max_mode"])
         self.assertEqual(p["vocal_gender"], "male")
-        self.assertTrue(BLUES_ROCK_STYLE.startswith("Classic Blues Rock, male vocals"))
-        self.assertTrue(BLUES_ROCK_STYLE.endswith("melancholy lead lines"))
+        # 2026-12-05: thẻ ngắn, một số BPM, nhịp đều, giọng rõ chữ.
+        self.assertTrue(BLUES_ROCK_STYLE.startswith("blues rock, 90 BPM, steady 4/4"))
+        self.assertIn("clear diction, strong full voice", BLUES_ROCK_STYLE)
+        for bad in ("husky", "raspy", "laid-back", "drawn-out", "rough breaths", "live drums"):
+            self.assertNotIn(bad, BLUES_ROCK_STYLE)
 
     def _run_blues_job(self, original_gender: str, raw: str, swapped_answer: str | None,
                        director_lyrics: str):
@@ -998,15 +1002,17 @@ class BatchQueueAndDriverIntegrationTests(unittest.TestCase):
             "male", raw, None,
             "[Verse 1 - Gritty Vocal]\nĐêm_nay_em_nhớ_anh_nhiều_lắm\n\n"
             "[Chorus - Powerful Vocal]\nNgười_ơi_xin_giữ_lấy_những_phút_giây")
-        self.assertEqual(rec["styles"], BLUES_ROCK_STYLE)
+        # Style cố định, BPM lấy từ Style AI (78 BPM), thêm «sung in Vietnamese».
+        expected_style = BLUES_ROCK_STYLE.replace("90 BPM", "78 BPM") + ", sung in Vietnamese"
+        self.assertEqual(rec["styles"], expected_style)
         self.assertEqual(rec["gender"], "male")
-        self.assertEqual(rec["sliders"], {"weirdness": 30, "style_influence": 80,
-                                          "variety": 1, "audio_influence": 50})
+        self.assertEqual(rec["sliders"], {"weirdness": 12, "style_influence": 65,
+                                          "variety": 1, "audio_influence": 65})
         self.assertIs(rec["max_mode"], True)
         # Bài gốc giọng nam → KHÔNG đổi nhân xưng, không hỏi ChatGPT việc đó
         self.assertFalse(any("CA SĨ NỮ" in p for p in web.prompts))
         self.assertIn("em_nhớ_anh", rec["lyrics"])
-        self.assertEqual(db.suno_style_prompt, BLUES_ROCK_STYLE)
+        self.assertEqual(db.suno_style_prompt, expected_style)
         self.assertEqual(db.vocal_gender, "male")
         self.assertEqual(db.lyrics_text, raw)
 
@@ -1398,6 +1404,117 @@ class PronounSwapTests(unittest.TestCase):
         self.assertEqual(lyrics_for_male_singer("Em chờ anh", ask=boom), "Anh chờ em")
         self.assertEqual(lyrics_for_male_singer("Em chờ anh",
                                                 ask=lambda _p: "```\nAnh chờ em\n```"), "Anh chờ em")
+
+
+
+class SteadyBeatClearVocalTests(unittest.TestCase):
+    """2026-12-05: beat/trống/bass dồn, lệch nhịp; giọng ngọng/mất tiếng →
+    Style nhịp đều + giọng rõ chữ, Exclude chống lỗi, thanh trượt an toàn."""
+
+    def test_style_strips_risky_words_and_uses_one_bpm(self):
+        from backend.cover.music_director import steady_style
+
+        out = steady_style(
+            "vietnamese pop ballad, 68-82 BPM, warm husky male vocals, laid-back groove, "
+            "breathy whisper, soft piano, acoustic guitar, emotional, sung in Vietnamese",
+            requested_genre="Ballad")
+        low = out.casefold()
+        for bad in ("husky", "laid-back", "breathy", "whisper", "68-82"):
+            self.assertNotIn(bad, low)
+        self.assertIn("75 BPM", out)                       # khoảng 68–82 → một số
+        self.assertIn("warm male vocals", out)             # chỉ gỡ từ rủi ro, giữ giọng
+        self.assertIn("75 BPM, steady 4/4, tight simple drums, bass locked to kick", out)
+        self.assertIn("clear diction, strong full voice, sung in Vietnamese", out)
+        self.assertLessEqual(len(out), 400)
+
+    def test_style_dance_genre_uses_four_on_the_floor_and_keeps_existing_tags(self):
+        from backend.cover.music_director import steady_style
+
+        out = steady_style("deep house, 122 BPM, female vocals, sung in Vietnamese",
+                           requested_genre="Deep House")
+        self.assertIn("steady four-on-the-floor", out)
+        self.assertNotIn("steady 4/4", out)
+        already = "pop ballad, 74 BPM, steady 4/4, tight drums, bass locked to kick, male vocal, clear diction, strong full voice"
+        self.assertEqual(steady_style(already, requested_genre="Ballad"), already)
+
+    def test_style_adds_bpm_from_hint_when_missing(self):
+        from backend.cover.music_director import steady_style
+
+        out = steady_style("bolero, male vocals, classical guitar", requested_genre="Bolero", bpm_hint=70)
+        self.assertTrue(out.startswith("bolero, 70 BPM, steady 4/4"))
+
+    def test_excludes_put_fault_guards_first_without_conflicts(self):
+        from backend.cover.music_director import STEADY_EXCLUDES, steady_excludes
+
+        out = steady_excludes("edm, trap, heavy metal, autotune", style="pop ballad",
+                              requested_genre="Ballad")
+        items = [x.strip() for x in out.split(",")]
+        self.assertEqual(items[:len(STEADY_EXCLUDES)], list(STEADY_EXCLUDES))
+        self.assertEqual(items.count("autotune"), 1)
+        self.assertIn("edm", items)
+        self.assertLessEqual(len(out), 300)
+        # Có chọn solo kèn → không chặn solo / kèn.
+        sax = steady_excludes("", style="saxophone solo", requested_genre="Ballad",
+                              selected_solo_instruments=["Saxophone"])
+        self.assertNotIn("solo", sax.casefold())
+        # House cần off-beat/nhịp nghịch → không chặn.
+        house = steady_excludes("", requested_genre="Deep House")
+        self.assertNotIn("off-beat", house)
+        self.assertNotIn("syncopated bass", house)
+        # Không bao giờ chặn chữ đang có trong Style.
+        self.assertNotIn("autotune", steady_excludes("", style="autotune vocals", requested_genre="Vietmix"))
+
+    def test_validation_clamps_sliders_and_cleans_ai_style(self):
+        lyrics = "[Verse 1 - Warm Vocal]\nĐêm_nay_mưa_rơi"
+        payload = json.loads(_make_valid_ai_json(
+            structured_lyrics=lyrics,
+            style="blues rock, 85-95 BPM, laid-back groove, husky male vocals, electric guitar, sung in Vietnamese",
+            exclude_styles="edm, trap", weirdness=40, style_influence=90, audio_influence=40))
+        ok, errs, norm = validate_director_package(
+            payload, original_lyrics="Đêm nay mưa rơi", requested_genre="Blues Rock",
+            selected_solo_instruments=[])
+        self.assertTrue(ok, errs)
+        suno = norm["suno"]
+        self.assertEqual((suno["weirdness"], suno["style_influence"], suno["audio_influence"]), (15, 70, 60))
+        self.assertIn("90 BPM", suno["style"])
+        self.assertNotIn("laid-back", suno["style"])
+        self.assertIn("male vocals", suno["style"])
+        self.assertTrue(suno["exclude_styles"].startswith("drum fills, busy drums"))
+        payload["suno"].update(weirdness=None, style_influence=None, audio_influence=None)
+        _, _, norm2 = validate_director_package(
+            payload, original_lyrics="Đêm nay mưa rơi", requested_genre="Blues Rock",
+            selected_solo_instruments=[])
+        self.assertEqual((norm2["suno"]["weirdness"], norm2["suno"]["style_influence"],
+                          norm2["suno"]["audio_influence"]), (12, 65, 65))
+
+    def test_local_fallback_uses_safe_settings(self):
+        res = run_music_director(original_lyrics="Đêm nay mưa rơi\nAnh nhớ em nhiều", music_style="Rock")
+        self.assertEqual(res.source, "fallback:no-key")
+        self.assertEqual((res.sliders["weirdness"], res.sliders["style_influence"],
+                          res.sliders["audio_influence"]), (12, 65, 65))
+        self.assertRegex(res.style, r"^Rock, \d{2,3} BPM, steady 4/4")
+        self.assertIn("clear diction", res.style)
+        self.assertIn("slurred vocals", res.exclude_styles)
+
+    def test_preset_style_takes_bpm_language_and_solo_from_ai_style(self):
+        from backend.cover.music_director import genre_preset, preset_style
+
+        p = genre_preset("Blues Rock")
+        out = preset_style(p, "blues rock, 76 BPM, saxophone solo, male vocals, sung in Vietnamese")
+        self.assertIn("76 BPM", out)
+        self.assertIn("saxophone solo", out)
+        self.assertNotIn("subtle saxophone", out)
+        self.assertTrue(out.endswith("sung in Vietnamese"))
+        self.assertIn("90 BPM", preset_style(p, ""))           # không có BPM → mặc định
+        self.assertEqual(preset_style(p, out), out)            # chạy lại không đổi
+
+    def test_prompt_teaches_new_rules(self):
+        from backend.cover.music_director_prompt import PROMPT_VERSION
+
+        self.assertEqual(PROMPT_VERSION, "music-director-v4-steady-beat-clear-vocal")
+        for must in ("ONE single BPM number", "bass locked to kick", "clear diction",
+                     "slurred vocals", "`weirdness`: integer `10–15`"):
+            self.assertIn(must, MUSIC_DIRECTOR_SYSTEM_PROMPT)
 
 
 if __name__ == "__main__":

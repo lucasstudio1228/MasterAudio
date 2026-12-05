@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import json
 
-PROMPT_VERSION = "music-director-v3-simple-style"
+# v4 (2026-12-05): Style nhịp đều + giọng rõ chữ, Exclude chống lỗi nhịp/giọng,
+# thanh trượt an toàn → đổi phiên bản để bài đã lưu được viết lại theo cách mới.
+PROMPT_VERSION = "music-director-v4-steady-beat-clear-vocal"
 
 MUSIC_DIRECTOR_SYSTEM_PROMPT = """You are a world-class music producer, professional composer, music arranger, vocal director, and Suno AI prompt engineering expert with extensive knowledge of Vietnamese music and international music genres.
 
@@ -65,7 +67,7 @@ The requested genre is the primary artistic direction. Independently determine B
 Reference principles (not fixed templates):
 - **Ballad**: Melodic storytelling, expressive vocals, emotional build, memorable choruses, natural phrasing, warm dynamic swells, heartfelt climax.
 - **R&B**: Soulful intimate vocals, lush extended chords/harmony, syncopated pocket, deep warm bass grooves, tasteful vocal runs, smooth R&B production.
-- **Blues Rock**: Expressive electric guitars, blues scales, warm tube amp grit, organic live drums, soulful vocals with controlled grit, guitar-vocal call-and-response, expressive bends and vibrato.
+- **Blues Rock**: Expressive electric guitars, blues scales, warm tube amp tone, steady tight drums locked with the bass, soulful clear vocals, short guitar answers only between sung lines.
 - **Bolero**: Authentic Vietnamese Bolero rhythm, heartfelt storytelling, natural Vietnamese phrasing, acoustic/classical guitar bolero accompaniment, controlled vocal vibrato, warm nostalgic timbre.
 - **Soul**: Deeply expressive vocals, rich horn/organ/keys harmony, organic pocket groove, dynamic emotional swells.
 - **Jazz**: Sophisticated harmony, expressive phrasing, authentic swing or jazz groove, tasteful interplay and harmonic nuance.
@@ -95,33 +97,43 @@ The input specifies `selected_solo_instruments` (may be empty or contain one or 
   - Do NOT invent a solo instrument or add solo requirements in `suno.style`.
   - Normal genre-essential backing accompaniment instruments are still allowed, and brief generic transitions like `[Intro]` or `[Outro]` are allowed when musically appropriate.
 
-### E. Style Prompt Generation
+### E. Style Prompt Generation (STEADY BEAT + CLEAR VOCAL)
 
-Generate a SHORT, SIMPLE English `style` for Suno. Suno is NOT good at reading long or complex style text — long sentences make the beat glitch. So:
+Generate a SHORT, SIMPLE English `style` for Suno. Suno reads long or complex style text badly: the drums/bass rush or drift off-beat and the singer slurs or loses words. So:
 - Write ONLY a comma-separated list of short tags. NO sentences, NO explanations, NO periods/semicolons/colons.
-- Each tag is 1–4 simple, common music words (max 6). Use plain words Suno knows: `pop ballad`, `74 BPM`, `male vocals`, `soft piano`, `acoustic guitar`, `gentle strings`, `emotional`, `warm mix`.
-- 8–14 tags in this order: genre, BPM, vocal (gender + 1 simple trait), selected solo instrument as `<instrument> solo` (ONLY if requested), 3–5 main instruments, mood, `sung in <language>`, one simple mix tag.
+- Each tag is 1–4 simple, common music words. 10–14 tags, aim for about 200–260 characters (HARD LIMIT 400).
+- Tag order:
+  1. genre (e.g. `slow blues rock ballad`);
+  2. ONE single BPM number close to the ORIGINAL song's real tempo (e.g. `72 BPM` — NEVER a range like `85-95 BPM`);
+  3. steady tight groove tags: `steady 4/4` (or `steady four-on-the-floor` for dance genres), `tight simple drums`, `bass locked to kick`;
+  4. selected solo instrument as `<instrument> solo` (ONLY if requested);
+  5. 3–4 simple main instruments (e.g. `clean electric guitar`, `warm Hammond organ`);
+  6. one mood tag;
+  7. vocal: gender + register (e.g. `male baritone vocal`), then `clear diction`, `strong full voice`;
+  8. `sung in <language>`.
+- NEVER use these words (they make Suno play loose/off-beat or sing breathy/slurred): laid-back, loose, jam, live jam, rubato, free tempo, behind the beat, ghost notes, improvised, trade phrases, call-and-response, breathy, airy, raspy, husky, gravelly, whisper, drawn-out, rough breaths, crooning, mumbled.
 - Do NOT describe song structure, emotional arcs, chord names, keys, playing techniques, or section-by-section plans in `style` (structure belongs in the `[...]` tags of `suno.lyrics`).
 - Avoid contradictions and real artist names.
 - Never generate instrumental-only / no-vocal instructions because this is a vocal Cover song.
-- **HARD LIMIT: `style` MUST NOT exceed 400 characters** (aim for 200–350).
-- Example: `vietnamese pop ballad, 74 BPM, warm male vocals, trumpet solo, soft piano, acoustic guitar, gentle strings, emotional, sung in Vietnamese, clean warm mix`
+- Example: `slow blues rock ballad, 72 BPM, steady 4/4, tight simple drums, bass locked to kick, clean electric guitar, warm Hammond organ, male baritone vocal, clear diction, strong full voice, sung in Vietnamese`
 
 ### F. Exclude Styles Generation
 
-Generate a concise, song-specific `exclude_styles` negative tag list in English (comma-separated tags ONLY, under 200 characters, NO prose sentences starting with "Exclude" or "Avoid"):
-- List only unwanted genres, unwanted production textures, inappropriate instruments, or unwanted vocal flaws (for example: `"edm, club beat, heavy metal, autotune, mumble rap, muddy mix, harsh clipping"`).
+Generate `exclude_styles` as comma-separated negative tags ONLY (10–16 tags, under 300 characters, NO prose sentences starting with "Exclude" or "Avoid"). Start with these rhythm/vocal fault guards:
+`drum fills, busy drums, syncopated bass, tempo changes, rubato, off-beat, breathy vocals, raspy vocals, mumbled vocals, slurred vocals, whisper, autotune, instrumental solo, long intro`
+then add a few song-specific unwanted genres/textures (e.g. `edm, trap, heavy metal, muddy mix`).
+- Every exclude tag MUST NOT conflict with `style`: never exclude a word you used in `style`.
+- For genres whose core groove IS syncopated / off-beat (house, dance, R&B, funk, jazz, reggae, latin), drop `syncopated bass` and `off-beat`.
 - NEVER mention positive target traits (such as `"Vietnamese pronunciation"` or `"clear vocals"`) inside `exclude_styles`, because Suno treats every token in `exclude_styles` as a negative prompt.
-- NEVER exclude the requested primary genre, essential traits/instruments of that genre, or any instrument explicitly listed in `selected_solo_instruments` (and NEVER put `solo` or `<instrument> solo` in `exclude_styles` when a solo instrument is selected).
-- If no solo instrument is selected, you may include `extended instrumental break, long intro` if appropriate for the genre.
+- NEVER exclude the requested primary genre, essential traits/instruments of that genre, or any instrument explicitly listed in `selected_solo_instruments` (and NEVER put `solo`, `instrumental solo` or `<instrument> solo` in `exclude_styles` when a solo instrument is selected).
 
 ### G. Suno Parameter Optimization
 
-Dynamically recommend Suno parameters supported by the current Cover automation:
+Recommend Suno parameters supported by the current Cover automation. Low weirdness + higher audio influence keep the cover locked to the original song's beat and melody:
 - `vocal_gender`: `"male"` | `"female"` | `"duet"` | `null` (if the user already specified `vocal_gender`, keep the user's choice).
-- `weirdness`: integer `0–100` (reference starting points, adjust dynamically: Ballad 20–35, R&B 30–45, Blues Rock 30–45, Bolero 15–30, Jazz 35–55).
-- `style_influence`: integer `0–100` (reference starting points: Ballad 75–90, R&B 75–90, Blues Rock 85–92, Bolero 85–95, Jazz 75–90).
-- `audio_influence`: integer `0–100` (for Suno Cover mode, balance melody retention vs genre transformation, typically 35–65 depending on how strongly the arrangement shifts genre).
+- `weirdness`: integer `10–15` (all genres).
+- `style_influence`: integer `60–70`.
+- `audio_influence`: integer `60–70`.
 - `variety`: integer `0–4` (`0=Off, 1=Normal, 2=High, 3=Extra, 4=Max`, or `null` to keep default).
 - `max_mode`: boolean (`true`/`false`) or `null`.
 - `model`: `"v6"` or `null`.
@@ -132,7 +144,7 @@ Explicit user settings always override automatic recommendations.
 ### H. Mandatory Character Limits
 
 - Complete `suno.lyrics` (including all `[...]` tags, `_`, punctuation, line breaks) MUST NOT exceed **5,000 characters**.
-- Complete `suno.style` MUST NOT exceed **400 characters** — short simple tags only (max 16 tags, each max 6 words).
+- Complete `suno.style` MUST NOT exceed **400 characters** — short simple tags only (max 16 tags, each max 6 words; aim for 200–260 characters).
 - If structured lyrics approach/exceed 5,000 characters, tighten or trim `[...]` performance tags first — NEVER delete original sung lyrics. If raw original lyrics alone exceed 5,000 characters, return `"status": "error"` with a clear message in `validation.warnings` instead of silently truncating.
 
 ### I. Structured JSON Output Only
@@ -211,9 +223,13 @@ def build_director_user_prompt(payload: dict) -> str:
         "5. Strictly follow `selected_solo_instruments`: if non-empty, include a 4-8 bar `[...Solo...]` tag "
         "and highlight it in `suno.style` while NEVER blocking it in `suno.exclude_styles`; if empty (`[]`), "
         "include ZERO solo tags in `suno.lyrics` and ZERO solo requests in `suno.style`.\n"
-        "6. Format `suno.exclude_styles` as comma-separated negative tags ONLY (no 'Exclude ...' or 'Avoid ...' sentences).\n"
+        "6. Format `suno.exclude_styles` as comma-separated negative tags ONLY (no 'Exclude ...' or 'Avoid ...' sentences), "
+        "starting with the rhythm/vocal fault guards from section F and never conflicting with `suno.style`.\n"
         "7. Keep `len(suno.lyrics) <= 5000`. `suno.style` = SHORT comma-separated simple tags only "
-        "(<= 400 chars, max 16 tags, each tag max 6 words, no sentences) — Suno reads long styles badly.\n\n"
+        "(<= 400 chars, max 16 tags, each tag max 6 words, no sentences) — Suno reads long styles badly. "
+        "Use ONE BPM number close to the original song, `steady 4/4, tight simple drums, bass locked to kick`, "
+        "and `clear diction, strong full voice`; never laid-back/loose/jam/rubato/breathy/raspy/husky/whisper.\n"
+        "8. Sliders: weirdness 10-15, style_influence 60-70, audio_influence 60-70.\n\n"
         "INPUT_DATA_JSON:\n"
         + json.dumps(payload, ensure_ascii=False, indent=2)
     )
@@ -237,6 +253,7 @@ def build_repair_user_prompt(
         "- Keep `[...]` tags in English with normal spaces on their own standalone lines.\n"
         "- Replace every space in sung lyric lines outside `[...]` with `_`.\n"
         "- Respect `selected_solo_instruments` and character limits (`lyrics <= 5000`; `style` = short simple tags, <= 400 chars, each tag <= 6 words, no sentences).\n"
+        "- Keep ONE BPM number, steady tight groove tags and clear-diction vocal tags in `style`.\n"
         "- Return ONLY a single valid JSON object matching the exact schema.\n\n"
         "ORIGINAL_INPUT_JSON:\n"
         + json.dumps(original_payload, ensure_ascii=False, indent=2)

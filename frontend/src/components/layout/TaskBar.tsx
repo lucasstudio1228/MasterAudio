@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAutoRunToEnd, useGlobalTaskControl, useGlobalTasks, type GlobalTask } from '../../api/tasks';
+import { BrowserToggleButton } from './BrowserControl';
 
 const ICON: Record<string, string> = {
   suno: '🎼', 'suno-login': '🔑', 'suno-fix': '🩹', mix: '🎚️', stem: '🪄',
@@ -168,6 +169,7 @@ export default function TaskBar() {
         )}
       </div>
       <div className="mt-1 flex items-center justify-end gap-2 border-t border-white/5 pt-1">
+        <BrowserToggleButton />
         <button
           disabled={controlling || targetProjectId == null}
           onClick={() => autoRun.mutate({ projectId: routeProjectId, audioOnly: true })}

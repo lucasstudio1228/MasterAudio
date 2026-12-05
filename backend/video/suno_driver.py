@@ -1099,8 +1099,10 @@ class SunoDriver:
             # Kéo CỬA SỔ Suno lên trên cùng (bỏ thu nhỏ) để người dùng tự tick
             # captcha ngay — chỉ đưa cửa sổ lên, KHÔNG bấm gì vào captcha.
             from .window_focus import raise_page_window
-            how = raise_page_window(self.page)
-            if how != "foreground":
+            how = raise_page_window(self.page, msg)
+            if how == "hidden":
+                self._log("Trình duyệt đang ẩn → đã báo popup trên tool (bấm «Hiện trình duyệt» để xử lý).")
+            elif how != "foreground":
                 self._log(f"Đưa cửa sổ Suno lên trước: {how} (Windows chặn chiếm "
                           "tiêu điểm → nháy nút trên thanh tác vụ)")
         else:

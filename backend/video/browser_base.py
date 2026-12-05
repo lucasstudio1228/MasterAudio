@@ -252,7 +252,9 @@ class BrowserSession:
             user_data_dir=str(self.profile_dir),
             headless=self.headless,
             slow_mo=BROWSER.slow_mo_ms,
-            args=["--start-maximized", "--disable-blink-features=AutomationControlled"],
+            # Ẩn/Hiện trình duyệt (2026-12-05): đang ẩn → mở sẵn ngoài màn hình.
+            args=self._window_args(["--start-maximized",
+                                    "--disable-blink-features=AutomationControlled"]),
             no_viewport=True,
             accept_downloads=True,   # cần cho Suno WAV download-wait (expect_download)
         )
@@ -291,6 +293,21 @@ class BrowserSession:
 
         self.context.set_default_timeout(BROWSER.action_timeout_ms)
         self.context.set_default_navigation_timeout(BROWSER.nav_timeout_ms)
+        if not self.headless:
+            try:
+                from backend.video import browser_visibility
+                browser_visibility.ensure_watcher()
+            except Exception:
+                pass
+
+    def _window_args(self, args: list[str]) -> list[str]:
+        if self.headless:
+            return args
+        try:
+            from backend.video import browser_visibility
+            return browser_visibility.launch_args(args)
+        except Exception:
+            return args
 
     def __exit__(self, *exc):
         # Dọn dẹp KHÔNG được ném lỗi: trình duyệt đã sập/bị đóng tay thì
