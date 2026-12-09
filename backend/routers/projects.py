@@ -1,5 +1,7 @@
 """CRUD cho /api/projects."""
 import re
+from pathlib import Path
+from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlmodel import Session, select
@@ -236,6 +238,40 @@ def _song_options(raw: str) -> dict:
         raise HTTPException(422, str(exc)) from exc
 
 
+def _stage_user_audio(files: list[UploadFile] | None, raw_map: str):
+    """File nhạc gốc người dùng tự tải lúc tạo project → lưu tạm.
+    Trả (thư mục tạm | None, {dòng bài: (file tạm, tên file gốc)})."""
+    import shutil
+    from backend.cover import user_source
+    files = [f for f in (files or []) if f is not None and f.filename]
+    try:
+        mapping = user_source.parse_audio_map(raw_map, len(files))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if not mapping:
+        return None, {}
+    for idx in mapping.values():          # kiểm định dạng hết trước khi ghi
+        try:
+            user_source.check_ext(files[idx].filename or "")
+        except user_source.UserAudioError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    staging = user_source.new_staging_dir()
+    out: dict[str, tuple[Path, str]] = {}
+    try:
+        for line, idx in mapping.items():
+            up = files[idx]
+            name = Path(up.filename or "").name
+            dest = staging / f"{idx}{Path(name).suffix.lower()}"
+            with dest.open("wb") as fh:
+                shutil.copyfileobj(up.file, fh)
+            up.file.close()
+            out[line] = (dest, name)
+    except BaseException:
+        user_source.cleanup_staging(staging)
+        raise
+    return staging, out
+
+
 @router.post("/list-preview")
 async def preview_song_list(file: UploadFile = File(...)):
     """Đọc thử file danh sách (Word/Excel/txt/csv) → các dòng bài, để giao diện
@@ -260,10 +296,14 @@ async def create_mixset(
     creative_instrument: bool = Form(True),
     audio_only: bool = Form(False),
     song_options: str = Form(""),
+    audio_files: Optional[list[UploadFile]] = File(None),
+    source_audio_map: str = Form(""),
 ):
     """Một danh sách bài → một project Mix Set → cover/mix/video/YouTube draft.
     audio_only=True: chỉ làm audio (cover → master → AI căn lời → mix), không dựng video."""
     from backend import batch_service
+    from backend.cover import user_source
+    staging, own = _stage_user_audio(audio_files, source_audio_map)
     try:
         lines = _read_mixset_lines(file.filename or "", await file.read())
         return batch_service.create_cover_mixset(
@@ -274,9 +314,11 @@ async def create_mixset(
             intro_mode=intro_mode, cast_mode=cast_mode,
             footage_scene_mode=footage_scene_mode,
             creative_instrument=creative_instrument, audio_only=audio_only,
-            song_options=_song_options(song_options))
+            song_options=_song_options(song_options), audio_files=own)
     except (RuntimeError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
+    finally:
+        user_source.cleanup_staging(staging)
 
 
 @router.post("/singles", response_model=BatchRunResponse)
@@ -290,10 +332,14 @@ async def create_singles(
     creative_instrument: bool = Form(True),
     audio_only: bool = Form(False),
     song_options: str = Form(""),
+    audio_files: Optional[list[UploadFile]] = File(None),
+    source_audio_map: str = Form(""),
 ):
     """Một danh sách bài → MỖI BÀI một project Track lẻ (ảnh bìa + video riêng).
     audio_only=True: mỗi bài dừng sau khi master + AI căn lời xong, không dựng video."""
     from backend import batch_service
+    from backend.cover import user_source
+    staging, own = _stage_user_audio(audio_files, source_audio_map)
     try:
         lines = _read_mixset_lines(file.filename or "", await file.read())
         return batch_service.create_cover_singles(
@@ -302,9 +348,11 @@ async def create_singles(
             intro_mode=intro_mode, cast_mode=cast_mode,
             footage_scene_mode=footage_scene_mode,
             creative_instrument=creative_instrument, audio_only=audio_only,
-            song_options=_song_options(song_options))
+            song_options=_song_options(song_options), audio_files=own)
     except (RuntimeError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
+    finally:
+        user_source.cleanup_staging(staging)
 
 
 @router.post("/ai-songs", response_model=BatchRunResponse)
@@ -343,6 +391,8 @@ async def create_from_list(
     footage_scene_mode: str = Form("auto"),
     creative_instrument: bool = Form(True),
     song_options: str = Form(""),
+    audio_files: Optional[list[UploadFile]] = File(None),
+    source_audio_map: str = Form(""),
     session: Session = Depends(get_session),
 ):
     """«Chỉ tạo, tôi tự chạy»: đọc file danh sách → tạo sẵn project (Mix Set: 1
@@ -403,6 +453,24 @@ async def create_from_list(
         session.flush()
         return project
 
+    from backend import batch_service
+    from backend.cover import user_source
+    staging, own = _stage_user_audio(audio_files, source_audio_map)
+    try:
+        return _create_from_list_rows(
+            session, kind, name, lines, options, instrument, new_project, own)
+    except ValueError as exc:
+        session.rollback()
+        raise HTTPException(422, str(exc)) from exc
+    finally:
+        user_source.cleanup_staging(staging)
+
+
+def _create_from_list_rows(session: Session, kind: str, name: str, lines: list[str],
+                           options: dict, instrument: str, new_project, own: dict) -> dict:
+    from backend import batch_service
+    from backend.models import CoverSettings, SourceSong
+    from backend.song_options import source_fields
     ids: list[int] = []
     groups = [(name, lines)] if kind == "mixset" else [(line, [line]) for line in lines]
     for pname, songs in groups:
@@ -413,12 +481,19 @@ async def create_from_list(
         if single_opt and single_opt.get("cover_style"):
             session.add(CoverSettings(project_id=project.id,
                                       cover_style=single_opt["cover_style"]))
+        rows = []
         for pos, line in enumerate(songs, 1):
-            session.add(SourceSong(project_id=project.id, position=pos, query=line,
-                                   status="stopped",
-                                   **source_fields(options.get(line), instrument)))
+            row = SourceSong(project_id=project.id, position=pos, query=line,
+                             status="stopped",
+                             **source_fields(options.get(line), instrument))
+            session.add(row)
+            rows.append(row)
+        if own:
+            session.flush()
+            batch_service.attach_user_audio(rows, project.name, own)
     session.commit()
-    return {"kind": kind, "project_ids": ids, "songs": len(lines)}
+    return {"kind": kind, "project_ids": ids, "songs": len(lines),
+            "own_audio": len(own or {})}
 
 
 def _project_folders(session: Session, project_id: int) -> dict:

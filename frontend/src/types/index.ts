@@ -72,6 +72,8 @@ export interface MixSetCreate {
   footage_scene_mode?: FootageSceneMode;
   audio_only?: boolean;          // true = chạy auto CHỈ AUDIO (không dựng video)
   song_options?: SongOption[];   // cài đặt RIÊNG từng bài (bỏ trống = theo cài đặt chung)
+  /** Nhạc gốc bạn tự tải: {dòng bài: file}. Bài có file → tool KHÔNG tự tìm/tải nhạc. */
+  source_audio?: Record<string, File>;
 }
 
 /** Cài đặt riêng 1 bài trong lô. Trường rỗng = theo cài đặt chung của lô.

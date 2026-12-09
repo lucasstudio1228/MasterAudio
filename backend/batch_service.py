@@ -412,6 +412,25 @@ def create_batch(count: int, instrument: str, music_style: str, video_style: str
         _create_lock.release()
 
 
+def attach_user_audio(sources, project_name: Optional[str],
+                      audio_files: Optional[dict]) -> int:
+    """Gắn file nhạc gốc người dùng tự tải cho các bài vừa tạo (đã flush có id).
+    audio_files: {dòng bài: (đường dẫn file tạm, tên file gốc)}. Trả số bài đã gắn."""
+    if not audio_files:
+        return 0
+    from backend.cover import user_source
+    from backend.song_options import norm_line
+    n = 0
+    for src in sources:
+        item = audio_files.get(norm_line(src.query))
+        if not item:
+            continue
+        path, original = item
+        user_source.attach(src, project_name, Path(path), original, move=True)
+        n += 1
+    return n
+
+
 def create_cover_mixset(name: str, song_lines: list[str], music_style: str,
                         video_style: str, theme: str = "", *, music_line: str = "",
                         channel_id: Optional[int] = None,
@@ -421,9 +440,12 @@ def create_cover_mixset(name: str, song_lines: list[str], music_style: str,
                         footage_scene_mode: str = "auto",
                         creative_instrument: bool = True,
                         audio_only: bool = False,
-                        song_options: Optional[dict] = None) -> dict:
+                        song_options: Optional[dict] = None,
+                        audio_files: Optional[dict] = None) -> dict:
     """Tạo MỘT project cover từ danh sách bài và chạy tuần tự end-to-end.
     song_options: {dòng bài: cài đặt riêng} — xem backend/song_options.py.
+    audio_files: {dòng bài: (file tạm, tên file gốc)} — nhạc gốc người dùng tự
+    tải: bài đó KHÔNG tự tìm/tải nhạc (xem backend/cover/user_source.py).
     audio_only: True → chỉ làm audio (Suno → master → ghép mix), không dựng
     video/không lưu nháp YouTube.
     creative_instrument: True → mỗi bài để AI tự chọn thêm 1 nhạc cụ nổi bật khi
@@ -490,6 +512,7 @@ def create_cover_mixset(name: str, song_lines: list[str], music_style: str,
             session.add(src)
             sources.append(src)
         session.flush()
+        attach_user_audio(sources, project.name, audio_files)
         run = BatchRun(
             batch_key=batch_key, total=1, status="running", current_index=0,
             current_project_id=project.id, params_json=json.dumps(params, ensure_ascii=False),
@@ -1083,7 +1106,8 @@ def create_cover_singles(song_lines: list[str], music_style: str,
                          footage_scene_mode: str = "auto",
                          creative_instrument: bool = True,
                          audio_only: bool = False,
-                         song_options: Optional[dict] = None) -> dict:
+                         song_options: Optional[dict] = None,
+                         audio_files: Optional[dict] = None) -> dict:
     """Track lẻ: mỗi dòng trong danh sách → 1 project riêng (1 bài, 1 ảnh bìa, 1
     video, 1 nháp YouTube). Chạy tuần tự từng bài; phong cách ảnh xoay vòng theo
     kênh để mỗi video một vẻ."""
@@ -1157,8 +1181,11 @@ def create_cover_singles(song_lines: list[str], music_style: str,
             session.add(project)
             session.flush()
             first_id = first_id or project.id
-            session.add(SourceSong(project_id=project.id, position=1, query=line,
-                                   status="queued", **song_fields(opt, instrument)))
+            single_src = SourceSong(project_id=project.id, position=1, query=line,
+                                    status="queued", **song_fields(opt, instrument))
+            session.add(single_src)
+            session.flush()
+            attach_user_audio([single_src], project.name, audio_files)
             if opt.get("cover_style"):
                 session.add(CoverSettings(project_id=project.id,
                                           cover_style=opt["cover_style"]))

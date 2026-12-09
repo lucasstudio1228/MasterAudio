@@ -112,6 +112,8 @@ def _source_out(src: SourceSong, covers: list[dict]) -> dict:
         "song_music_style": getattr(src, "song_music_style", "") or "",
         "song_cover_style": getattr(src, "song_cover_style", "") or "",
         "song_theme": getattr(src, "song_theme", "") or "",
+        # Bài dùng file nhạc gốc người dùng tự tải (tool không tự tìm/tải nhạc).
+        "user_audio": bool(getattr(src, "user_audio", False)),
         "suno_created": bool((src.suno_song_ids or "").strip()),
         "covers": covers,
     }
@@ -393,7 +395,16 @@ def update_source(source_id: int, data: SourceIn, session: Session = Depends(get
         q = patch.pop("query").strip()
         if not q:
             raise HTTPException(400, "Ô tìm kiếm không được trống.")
-        if q != src.query:
+        if q != src.query and getattr(src, "user_audio", False):
+            # File nhạc gốc là của người dùng → chỉ sửa tên/ca sĩ hiển thị,
+            # giữ nguyên file + lời, không tìm/tải lại nhạc.
+            from backend.cover.audio_sources import metadata_from_query
+            meta = metadata_from_query(q)
+            src.query = q
+            src.title = meta.get("title") or src.title
+            src.artist = meta.get("artist") or ""
+            src.lyrics_suno_text = ""
+        elif q != src.query:
             _remove_source_files(session, src)
             src.query = q
             src.nct_url = q.split("?")[0] if nct.is_song_url(q) else ""
@@ -470,6 +481,62 @@ def verify_source_lyrics(source_id: int, session: Session = Depends(get_session)
         raise HTTPException(409, "Bài này đang được xử lý — hãy đợi xong.")
     nct_jobs.submit([src.id], verify_lyrics=True)
     return {"ok": True, "message": "Đang đối chiếu lyrics từ nhiều nguồn."}
+
+
+@router.post("/{source_id}/original")
+def upload_original(source_id: int, file: UploadFile = File(...),
+                    start: bool = Form(True), session: Session = Depends(get_session)):
+    """«📁 Dùng file của tôi»: người dùng đưa file bài hát gốc CHÍNH XÁC → tool bỏ
+    qua bước tự tìm/tải nhạc cho bài này; các bước sau (lời, tempo, Suno…) vẫn chạy."""
+    from backend.cover import user_source
+    src = _get_source(session, source_id)
+    if src.status == MANUAL:
+        raise HTTPException(400, "Bài tự nhập đã có file riêng — không cần chọn lại ở đây.")
+    if nct_jobs.is_active(src.id):
+        raise HTTPException(409, "Bài này đang được tìm/tải — bấm Dừng rồi chọn file lại.")
+    if suno_jobs.is_active(src.id):
+        raise HTTPException(409, "Bài này đang làm trên Suno — bấm Dừng trước khi đổi file gốc.")
+    name = Path(file.filename or "").name
+    _audio_ext(name)
+    project = get_project_or_404(session, src.project_id)
+    staging = user_source.new_staging_dir()
+    try:
+        tmp = _save_upload(file, staging / f"upload{Path(name).suffix.lower()}", [])
+        try:
+            user_source.attach(src, project.name, tmp, name, move=True)
+        except user_source.UserAudioError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if src.status != EXCLUDED:      # bài đã bỏ khỏi mix thì giữ nguyên
+            src.status = "stopped"
+        session.add(src)
+        session.commit()
+    finally:
+        user_source.cleanup_staging(staging)
+    if start and src.status != EXCLUDED:
+        nct_jobs.submit([src.id])     # chỉ tìm lời (nếu thiếu) + xuất tempo
+    session.refresh(src)
+    covers = _covers_of(session, project)
+    return _source_out(src, covers.get(src.id, []))
+
+
+@router.delete("/{source_id}/original")
+def remove_original(source_id: int, session: Session = Depends(get_session)):
+    """Bỏ file của người dùng → bài quay về chế độ tool tự tìm & tải nhạc."""
+    from backend.cover import user_source
+    src = _get_source(session, source_id)
+    if not getattr(src, "user_audio", False):
+        raise HTTPException(400, "Bài này không dùng file của bạn.")
+    if nct_jobs.is_active(src.id) or suno_jobs.is_active(src.id):
+        raise HTTPException(409, "Bài này đang được xử lý — bấm Dừng trước.")
+    project = get_project_or_404(session, src.project_id)
+    user_source.detach(src)
+    if src.status != EXCLUDED:
+        src.status = "stopped"
+    session.add(src)
+    session.commit()
+    session.refresh(src)
+    covers = _covers_of(session, project)
+    return _source_out(src, covers.get(src.id, []))
 
 
 @router.post("/projects/{project_id}/start")

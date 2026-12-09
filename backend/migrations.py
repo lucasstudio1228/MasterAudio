@@ -1032,6 +1032,27 @@ def migrate_add_sourcesong_song_options():
         conn.close()
 
 
+def migrate_add_sourcesong_user_audio():
+    """
+    M041: sourcesong.user_audio — người dùng tự tải file nhạc gốc chính xác,
+    tool bỏ qua bước tự tìm/tải nhạc (2026-12-10).
+    """
+    conn = _get_conn()
+    try:
+        if not _table_exists(conn, "sourcesong"):
+            return
+        if not _column_exists(conn, "sourcesong", "user_audio"):
+            print("  [Migration M041] Adding sourcesong column: user_audio")
+            conn.execute(
+                "ALTER TABLE sourcesong ADD COLUMN user_audio BOOLEAN NOT NULL DEFAULT 0")
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        raise RuntimeError(f"Migration M041 failed: {e}") from e
+    finally:
+        conn.close()
+
+
 def run_all():
     """Gọi hàm này ở startup, trước create_db_and_tables()."""
     migrate_remove_project_api_fields()   # M001
@@ -1074,4 +1095,5 @@ def run_all():
     migrate_add_project_creative_instrument()  # M038 — nhạc cụ sáng tạo dùng chung
     migrate_add_sourcesong_music_director_fields()  # M039 — AI Music Director exclude & JSON
     migrate_add_sourcesong_song_options()  # M040 — thể loại/phong cách/chủ đề riêng từng bài
+    migrate_add_sourcesong_user_audio()    # M041 — người dùng tự tải nhạc gốc chính xác
     # Thêm migration mới vào đây theo thứ tự

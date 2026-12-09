@@ -86,6 +86,7 @@ export interface SourceSong {
   song_cover_style?: string;   // ballad | remix | acoustic | original ('' = theo project)
   song_theme?: string;         // chủ đề riêng ('' = theo project)
   suno_created: boolean;   // đã Create trên Suno nhưng chưa tải về → thử lại chỉ tải
+  user_audio?: boolean;    // nhạc gốc do bạn tự tải (tool không tự tìm/tải nhạc)
   suno_editor_bpm: number; // 0 = tự động theo thể loại; >0 = BPM tạo lại do người dùng chọn
   covers: SourceCover[];
 }
@@ -285,6 +286,35 @@ export function useImportCovers(projectId: number) {
         })
       ).data as { added: { track_id: number; filename: string }[] };
     },
+    onSuccess: done,
+  });
+}
+
+// «📁 Dùng file của tôi»: nhạc gốc CHÍNH XÁC do bạn tự tải → tool bỏ qua bước tự
+// tìm/tải nhạc cho bài này; lời, tempo, Suno… vẫn chạy như thường.
+export function useUploadOriginal(projectId: number) {
+  const done = useInvalidate(projectId);
+  return useMutation({
+    mutationFn: async (v: { id: number; file: File; start?: boolean }) => {
+      const form = new FormData();
+      form.append('file', v.file);
+      form.append('start', String(v.start ?? true));
+      return (
+        await api.post(`${base}/${v.id}/original`, form, {
+          timeout: 0,
+          headers: { 'Content-Type': 'multipart/form-data' },
+        })
+      ).data as SourceSong;
+    },
+    onSuccess: done,
+  });
+}
+
+// Bỏ file của bạn → bài quay lại chế độ tool tự tìm & tải nhạc.
+export function useRemoveOriginal(projectId: number) {
+  const done = useInvalidate(projectId);
+  return useMutation({
+    mutationFn: async (id: number) => (await api.delete(`${base}/${id}/original`)).data as SourceSong,
     onSuccess: done,
   });
 }

@@ -12,6 +12,8 @@ import {
   useRedoCover,
   useReorderSources,
   useRetrySource,
+  useUploadOriginal,
+  useRemoveOriginal,
   useSources,
   useStartAllSources,
   useStopSources,
@@ -54,7 +56,10 @@ const STATUS: Record<SourceStatus, { label: string; cls: string }> = {
 const QUALITY: Record<string, string> = {
   high: 'High quality', normal: 'Chất lượng thường', lossless: 'Lossless',
   zing_mp3: 'Zing MP3', ytmusic_mp3: 'YouTube Music', youtube_mp3: 'YouTube MP3',
+  user: '📁 File của bạn',
 };
+
+const AUDIO_ACCEPT = '.wav,.flac,.mp3,.m4a,.aac,.ogg,.opus,.wma';
 
 const SOURCE_LABEL: Record<string, string> = {
   nhaccuatui: 'NhacCuaTui', zingmp3: 'Zing MP3', ytmusic: 'YouTube Music', youtube: 'YouTube',
@@ -204,6 +209,9 @@ function SourceRow({ projectId, s, index, current, sunoActive = false, requireLy
   const update = useUpdateSource(projectId);
   const retry = useRetrySource(projectId);
   const verifyLyrics = useVerifyLyrics(projectId);
+  const uploadOriginal = useUploadOriginal(projectId);
+  const removeOriginal = useRemoveOriginal(projectId);
+  const ownFileInput = useRef<HTMLInputElement>(null);
   const expTempo = useExportTempo(projectId);
   const redoCover = useRedoCover(projectId);
   const sunoOne = useSunoOne(projectId);
@@ -301,7 +309,10 @@ function SourceRow({ projectId, s, index, current, sunoActive = false, requireLy
             )}
           </div>
           <div className="truncate text-xs text-gray-500">
-            {manual ? <>Bài cover bạn tự nhập{s.has_file ? ' · có file bài gốc' : ''}</> : <>
+            {manual ? <>Bài cover bạn tự nhập{s.has_file ? ' · có file bài gốc' : ''}</> : s.user_audio ? <>
+            <span className="text-emerald-300">📁 Dùng file nhạc gốc của bạn</span>
+            {s.has_file ? <> · {s.file_name}</> : <> · <span className="text-red-300">thiếu file — chọn lại</span></>}
+            </> : <>
             {s.title && s.query !== s.nct_url && <>Tìm: «{s.query}» · </>}
             {s.nct_url
               ? <a href={s.nct_url} target="_blank" rel="noreferrer" className="text-blue-300 hover:underline">
@@ -339,7 +350,8 @@ function SourceRow({ projectId, s, index, current, sunoActive = false, requireLy
             placeholder="Tên bài – Ca sĩ, hoặc dán link bài nhạc" />
           <button className={btnPrimary} disabled={update.isPending || !editQuery.trim()}
             onClick={() => update.mutate({ id: s.id, query: editQuery }, {
-              onSuccess: () => setEditQuery(null), onError: onErr })}>Tìm lại</button>
+              onSuccess: () => setEditQuery(null), onError: onErr })}>
+            {s.user_audio ? 'Lưu tên' : 'Tìm lại'}</button>
           <button className={btn} onClick={() => setEditQuery(null)}>Huỷ</button>
         </div>
       )}
@@ -392,9 +404,47 @@ function SourceRow({ projectId, s, index, current, sunoActive = false, requireLy
             title="Tool ưu tiên Zing MP3 (dấu ba chấm → Lời bài hát), rồi đối chiếu LRCLIB, NhacCuaTui và Google"
             onClick={() => retry.mutate(s.id, { onError: onErr })}>🔎 Tìm lời Zing MP3</button>
         )}
-        {!busy && !manual && editQuery === null && (
+        {!busy && !manual && editQuery === null && (s.user_audio ? (
+          <button className={btnSm} onClick={() => setEditQuery(s.query)}
+            title="Sửa «Tên bài - Ca sĩ» hiển thị. Giữ nguyên file nhạc của bạn, không tìm lại.">✏️ Sửa tên bài</button>
+        ) : (
           <button className={btnSm} onClick={() => setEditQuery(s.query)}
             title="Tool chỉ nhận bản official gốc. Gõ lại rõ tên + ca sĩ hoặc dán link bản official NhacCuaTui">✏️ Tìm bài khác</button>
+        ))}
+        {!busy && !manual && (
+          <>
+            <button className={btnSm} disabled={uploadOriginal.isPending || sunoBusy}
+              title={sunoBusy
+                ? 'Bài này đang làm trên Suno — đợi xong hoặc bấm Dừng trước'
+                : 'Tool tải nhầm bài? Chọn file bài hát CHÍNH XÁC trên máy — tool bỏ qua bước tự tìm/tải nhạc cho bài này, các bước sau vẫn chạy như thường.'}
+              onClick={() => ownFileInput.current?.click()}>
+              {uploadOriginal.isPending ? '⏳ Đang tải file lên…' : s.user_audio ? '📁 Đổi file của tôi' : '📁 Dùng file của tôi'}
+            </button>
+            <input ref={ownFileInput} type="file" accept={AUDIO_ACCEPT} className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (!f) return;
+                if (s.covers.length > 0 && !window.confirm(
+                  `Dùng «${f.name}» làm nhạc gốc cho «${s.title || s.query}»?\n\n`
+                  + '• File gốc cũ được cất vào thư mục nhac_goc/_da_thay_bang_file_cua_ban (không xoá).\n'
+                  + '• Bản tempo cũ bị bỏ, tool xuất lại tempo từ file mới. Bản cover đã có vẫn giữ nguyên.',
+                )) return;
+                setErr(null);
+                uploadOriginal.mutate({ id: s.id, file: f }, {
+                  onSuccess: () => setOkNote(`✅ Đã dùng file «${f.name}» — tool không tự tìm/tải nhạc cho bài này nữa.`),
+                  onError: onErr,
+                });
+              }} />
+            {s.user_audio && (
+              <button className={btnSm} disabled={removeOriginal.isPending || sunoBusy}
+                title="Bỏ file của bạn, để tool tự tìm & tải nhạc như cũ (file vẫn được cất lại, không xoá)"
+                onClick={() => {
+                  if (!window.confirm('Bỏ file nhạc gốc của bạn và để tool tự tìm & tải lại bài này?')) return;
+                  removeOriginal.mutate(s.id, { onSuccess: () => setOkNote('Đã bỏ file của bạn — bấm «↻ Thử lại» để tool tự tìm.'), onError: onErr });
+                }}>↩ Để tool tự tìm</button>
+            )}
+          </>
         )}
         {lyrics === null && (
           <button className={btnSm} onClick={() => { setOkNote(null); setLyrics(s.lyrics_text); }}>
@@ -541,6 +591,8 @@ export default function SourcePanel({ projectId, onGoToLyrics, requireLyrics = f
             <li>Lyrics ưu tiên lấy trên <b>Zing MP3</b> bằng menu <b>Khác → Lời bài hát</b>,
               rồi đối chiếu với NhacCuaTui, LRCLIB và Google/website lyrics.</li>
             <li>Tool chọn nhầm bài → bấm <b>✏️ Tìm bài khác</b> và dán thẳng link bài đúng.</li>
+            <li>Có sẵn file bài hát chính xác trên máy → bấm <b>📁 Dùng file của tôi</b>: tool bỏ
+              qua bước tự tìm/tải nhạc cho bài đó, các bước sau vẫn chạy như thường.</li>
             {data?.folder && <li>File lưu ở: <code className="break-all text-gray-400">{data.folder}</code></li>}
           </ul>
         </div>

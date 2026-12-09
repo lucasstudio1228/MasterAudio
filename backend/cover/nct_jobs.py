@@ -337,7 +337,10 @@ def _drain() -> None:
                 _state.update(mode="download", current=sid)
                 _stop.clear()     # cùng khoá với stop() → không lỡ lệnh dừng
             try:
-                bs, page = _ensure_page(bs, page)
+                # Bài dùng file nhạc gốc của người dùng + đã có lời: không cần
+                # trình duyệt (không tìm/tải nhạc, không tìm lời) → khỏi mở.
+                if _needs_browser(sid):
+                    bs, page = _ensure_page(bs, page)
             except Exception as e:  # noqa: BLE001
                 bs = None
                 traceback.print_exc()
@@ -377,11 +380,20 @@ def _process(sid: int, bs, page):
         existing_saved_lyrics = src.lyrics_text or ""
         had_lyrics = bool(existing_saved_lyrics.strip()) and not force_verify_lyrics
         stored_title = src.title or ""
+        stored_artist = src.artist or ""
         stored_file = src.file_path or ""
+        user_audio = bool(getattr(src, "user_audio", False))
     label = (query or url)[:60]
 
     def log(m: str) -> None:
         _set_msg(f"{label}: {m}")
+
+    if user_audio:
+        return _process_user_audio(
+            sid, bs, page, query=query, pid=pid, pname=pname,
+            stored_file=stored_file, stored_title=stored_title,
+            stored_artist=stored_artist, existing_lyrics=existing_saved_lyrics,
+            had_lyrics=had_lyrics, force_verify=force_verify_lyrics, log=log)
 
     dest = source_dir(pid, pname)
     info: dict = {}
@@ -523,6 +535,92 @@ def _process(sid: int, bs, page):
         shot = nct.save_debug(page, dest / "_debug", label) if page is not None else ""
         msg = f"{type(e).__name__}: {e}"[:400] + (f" (ảnh chụp: {shot})" if shot else "")
         _finish(sid, "lyrics_only" if info.get("url") else "failed", msg)
+        log(f"lỗi: {e}")
+    return page
+
+
+USER_FILE_MISSING = ("Không thấy file nhạc gốc bạn đã tải lên — hãy chọn lại file "
+                     "(nút «📁 Dùng file của tôi» ở tab ①).")
+
+
+def _needs_browser(sid: int) -> bool:
+    """Chỉ bài «file của bạn» đã có lời (và không bấm Đối chiếu lại lời) mới
+    chạy được mà không cần trình duyệt."""
+    with _lock:
+        verify = sid in _verify_lyrics
+    if verify:
+        return True
+    with Session(engine) as s:
+        src = s.get(SourceSong, sid)
+        if src is None or not getattr(src, "user_audio", False):
+            return True
+        return not (src.lyrics_text or "").strip()
+
+
+def _process_user_audio(sid: int, bs, page, *, query: str, pid: int, pname,
+                        stored_file: str, stored_title: str, stored_artist: str,
+                        existing_lyrics: str, had_lyrics: bool, force_verify: bool,
+                        log):
+    """Bài người dùng TỰ TẢI file nhạc gốc chính xác: bỏ qua hẳn bước tìm/tải
+    nhạc (NhacCuaTui/Zing/YouTube), giữ đúng tên + ca sĩ người dùng nhập; vẫn
+    tìm lời (nếu thiếu) và tự xuất WAV tempo như bài thường."""
+    dest = source_dir(pid, pname)
+    try:
+        audio = Path(stored_file) if stored_file else None
+        if audio is None or not audio.is_file():
+            _finish(sid, "failed", USER_FILE_MISSING)
+            log("không thấy file nhạc gốc bạn đã tải lên — hãy chọn lại file.")
+            return page
+        meta = audio_sources.metadata_from_query(query or "")
+        info = {"title": stored_title or meta.get("title") or "",
+                "artist": stored_artist or meta.get("artist") or "",
+                "url": ""}
+        log("dùng file nhạc gốc bạn tự tải — bỏ qua bước tìm/tải nhạc.")
+        found = ""
+        if not had_lyrics:
+            if bs is None:
+                log("chưa mở được trình duyệt để tìm lời — bạn có thể tự dán lời.")
+            else:
+                verified = _web_lyrics(bs, info, log, existing_lyrics=existing_lyrics,
+                                       raw_query=query)
+                found = (verified.get("lyrics") or "").strip()
+                if found:
+                    info.update(verified)
+        stem = info_stem(info["title"], info["artist"], query)
+        # Đối chiếu lại mà không ra lời tin cậy → giữ lời cũ, không xoá.
+        _save_info(sid, info, dest / f"{stem}.txt",
+                   overwrite_lyrics=bool(force_verify and found))
+        final_lyrics = found or existing_lyrics.strip()
+        if not final_lyrics:
+            _skip_without_lyrics(sid, dest)
+            log("chưa có lời — đã tạm loại bài; dán lời ở tab ① là bài chạy tiếp được.")
+            return page
+        if found:
+            with Session(engine) as s:
+                src = s.get(SourceSong, sid)
+                if src and (src.lyrics_text or "").strip():
+                    from .align import expand_source_lyrics_from_audio
+                    expanded = expand_source_lyrics_from_audio(audio, src.lyrics_text, log=log)
+                    if expanded.strip() and expanded != src.lyrics_text:
+                        src.lyrics_text = expanded
+                        src.lyrics_suno_text = ""
+                        s.add(src)
+                        s.commit()
+        try:
+            exported = _ensure_tempo_export(sid, log)
+        except tempo.TempoError as exc:
+            _finish(sid, "done", f"File nhạc của bạn chưa xuất được tempo: {exc}")
+            log(f"chưa xuất được tempo: {exc}")
+            return page
+        _finish(sid, "done", None)
+        if exported is not None:
+            log(f"xong — dùng file của bạn ({audio.name}); đã xuất {exported.name}.")
+    except OperationCancelled:
+        _finish(sid, "stopped", "Đã dừng — bấm «Thử lại» để chạy tiếp.")
+        _set_msg("Đã dừng.")
+    except Exception as e:  # noqa: BLE001
+        traceback.print_exc()
+        _finish(sid, "failed", f"{type(e).__name__}: {e}"[:400])
         log(f"lỗi: {e}")
     return page
 

@@ -471,5 +471,9 @@ class SourceSong(SQLModel, table=True):
     song_music_style: str = ""
     song_cover_style: str = ""
     song_theme: str = ""
+    # True = người dùng TỰ TẢI file nhạc gốc chính xác (2026-12-10): tool không
+    # tìm/tải nhạc trên NhacCuaTui/Zing/YouTube, giữ đúng tên + ca sĩ người dùng
+    # nhập; các bước sau (lời, tempo, Suno, master, mix…) chạy như bình thường.
+    user_audio: bool = False
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc))
