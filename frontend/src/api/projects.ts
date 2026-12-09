@@ -65,6 +65,18 @@ export function useInstrumentCatalog() {
   });
 }
 
+/** Gắn file nhạc gốc người dùng tự tải vào form tạo project. */
+function appendSourceAudio(body: FormData, files?: Record<string, File>) {
+  const entries = Object.entries(files ?? {});
+  if (!entries.length) return 0;
+  const map = entries.map(([line, file], index) => {
+    body.append('audio_files', file);
+    return { line, index };
+  });
+  body.append('source_audio_map', JSON.stringify(map));
+  return entries.length;
+}
+
 export function useCreateMixSet() {
   const qc = useQueryClient();
   return useMutation({
@@ -81,9 +93,11 @@ export function useCreateMixSet() {
       body.append('creative_instrument', String(data.creative_instrument ?? true));
       body.append('audio_only', 'true');   // Cover Audio Tool: luôn chỉ audio
       if (data.song_options?.length) body.append('song_options', JSON.stringify(data.song_options));
+      const ownFiles = appendSourceAudio(body, data.source_audio);
       // Track lẻ: mỗi dòng một project riêng.
+      // Có file nhạc gốc tải lên → không giới hạn thời gian (file lớn, mạng chậm).
       return (await api.post<BatchRun>(single ? '/api/projects/singles' : '/api/projects/mixset', body, {
-        timeout: 600_000,
+        timeout: ownFiles ? 0 : 600_000,
       })).data;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['projects'] }),
@@ -135,8 +149,9 @@ export function useCreateFromList() {
       body.append('music_line', data.music_line ?? '');
       body.append('creative_instrument', String(data.creative_instrument ?? true));
       if (data.song_options?.length) body.append('song_options', JSON.stringify(data.song_options));
-      return (await api.post<{ kind: string; project_ids: number[]; songs: number }>(
-        '/api/projects/from-list', body, { timeout: 120_000 })).data;
+      const ownFiles = appendSourceAudio(body, data.source_audio);
+      return (await api.post<{ kind: string; project_ids: number[]; songs: number; own_audio?: number }>(
+        '/api/projects/from-list', body, { timeout: ownFiles ? 0 : 120_000 })).data;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['projects'] }),
   });

@@ -5,8 +5,8 @@ cover đã master, đều âm lượng → file mix `.wav` kèm lời `.srt` cho
 video / đăng YouTube. (Tên cũ: *Cover Audio Tool* — repo MasterAudio.)
 
 > Cần làm **trọn gói video + lưu nháp YouTube** (ảnh bìa, clip động, video có lời chạy)?
-> Dùng bản đầy đủ **[Cover Nhạc Tool (Music-Cover)](https://github.com/lucasstudio1228/Music-Cover)**. Bản đó chạy cổng 8100
-> và dùng song song được với tool này.
+> Dùng bản đầy đủ **[Cover Nhạc Tool (Music-Cover)](https://github.com/lucasstudio1228/Music-Cover)**. Bản đó chạy cổng 8100,
+> có cả cho Mac, và dùng song song được với tool này.
 
 | Bước | Tab trong tool | Việc làm |
 |---|---|---|
@@ -19,6 +19,12 @@ Cách dùng chi tiết: xem **[HUONG_DAN.md](HUONG_DAN.md)**.
 
 ## Có gì mới
 
+- **📁 Tự tải nhạc gốc khi tạo project:** tool tự tìm bài đôi khi chọn nhầm bản (sai ca sĩ /
+  nhạc sĩ). Ở form tạo Mix Set / Track lẻ, mở **📁 Tự tải nhạc gốc** và kéo thả file bài hát
+  đúng vào — tool tự ghép file với bài theo tên (ghép tay được). Bài có file thì tool **bỏ qua
+  bước tự tìm & tải**, các bước sau chạy như cũ. Bài đã tạo rồi: tab ① → **📁 Dùng file của tôi**.
+- **Chạy trên:** Windows 10 / 11 (64-bit) · Mac chip M · Mac chip Intel. Trên Mac nút 📂 mở
+  thư mục bằng Finder, và tool tự giữ máy không ngủ khi đang chạy.
 - **Tạo project mà không chạy tự động:** khi tạo Mix Set / Track lẻ từ danh sách, chọn
   **✍️ Chỉ tạo, tôi tự chạy** → tool chỉ tạo sẵn project + danh sách bài, không tải, không dùng
   Suno, không tốn credit. Bạn tự bấm từng bước hoặc bấm **🎧 Chạy tự động** lúc nào muốn.
@@ -39,10 +45,13 @@ Trên trang GitHub bấm **Code → Download ZIP** rồi giải nén vào nơi b
 ## 2. Cài đặt trên Windows (chỉ làm 1 lần)
 
 **Máy cần có sẵn:**
-- **Python 3.11** — https://www.python.org/downloads/ (khi cài nhớ tick **"Add Python to PATH"**).
+- **Python 3.11 bản 64-bit** — https://www.python.org/downloads/release/python-3119/ →
+  *Windows installer (64-bit)* (khi cài nhớ tick **"Add Python to PATH"**). Máy có nhiều bản
+  Python cũng được — `install.bat` tự chọn đúng bản.
 - **ffmpeg** — mở PowerShell gõ: `winget install Gyan.FFmpeg`
 - **Google Chrome** — dùng để mở Suno.
-- Windows 10/11 (đã có sẵn Edge WebView2 để hiện cửa sổ tool).
+- Windows 10/11 **64-bit** (đã có sẵn Edge WebView2 để hiện cửa sổ tool). Windows 7 / 8 và bản
+  32-bit không chạy được.
 
 **Cài:** bấm đúp **`install.bat`** trong thư mục tool, chờ chữ **CAI DAT XONG** (lần đầu
 khoảng 10–20 phút). Cài xong sẽ có:

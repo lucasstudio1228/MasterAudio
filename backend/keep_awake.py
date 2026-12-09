@@ -9,7 +9,8 @@ Trạng thái ES_CONTINUOUS gắn theo THREAD gọi, nên PHẢI dùng trong đ�
 worker chạy job (mỗi job_manager có 1 worker thread cố định — hợp lệ).
 
 LƯU Ý: chỉ chặn khoá/ngủ do TIMEOUT rảnh rỗi. KHÔNG chặn được người dùng bấm
-Win+L thủ công hay chính sách nhóm (group policy) ép khoá. Hệ khác Windows: no-op.
+Win+L thủ công hay chính sách nhóm (group policy) ép khoá. macOS: dùng lệnh
+`caffeinate`. Hệ khác: no-op.
 """
 from __future__ import annotations
 import sys
@@ -38,6 +39,12 @@ def keep_awake(log=None):
     Rời khối → trả trạng thái bình thường (cho phép ngủ lại). Best-effort:
     lỗi/không phải Windows thì im lặng chạy tiếp, không làm hỏng job."""
     ok = _set_state(_ES_CONTINUOUS | _ES_SYSTEM_REQUIRED | _ES_DISPLAY_REQUIRED)
+    # macOS (2026-12-10): lệnh có sẵn `caffeinate` giữ máy thức tới khi xong.
+    mac_proc = None
+    if sys.platform == "darwin":
+        from backend.platform_utils import start_caffeinate
+        mac_proc = start_caffeinate()
+        ok = mac_proc is not None
     if ok and log:
         try:
             log("🔓 Giữ máy thức (chống tắt màn hình/khoá) trong lúc chạy")
@@ -48,3 +55,8 @@ def keep_awake(log=None):
     finally:
         # Xoá yêu cầu (chỉ cần ES_CONTINUOUS đơn lẻ) → cho phép ngủ/khoá lại.
         _set_state(_ES_CONTINUOUS)
+        if mac_proc is not None:
+            try:
+                mac_proc.terminate()
+            except Exception:
+                pass

@@ -519,10 +519,10 @@ def project_folders(project_id: int, session: Session = Depends(get_session)):
 @router.post("/{project_id}/open-folder")
 def open_project_folder(project_id: int, what: str = "audio",
                         session: Session = Depends(get_session)):
-    """Mở thư mục trên máy (File Explorer) — backend chạy ngay trên máy người
-    dùng. what=audio: thư mục nhạc đã xong; what=video: chọn sẵn final.mp4."""
-    import os
-    import subprocess
+    """Mở thư mục trên máy (File Explorer / Finder trên Mac) — backend chạy
+    ngay trên máy người dùng. what=audio: thư mục nhạc đã xong; what=video:
+    chọn sẵn final.mp4."""
+    from backend.platform_utils import open_in_file_manager
     if what not in ("audio", "video"):
         raise HTTPException(400, "what phải là audio hoặc video.")
     folders = _project_folders(session, project_id)
@@ -531,10 +531,7 @@ def open_project_folder(project_id: int, what: str = "audio",
         raise HTTPException(404, "Chưa có audio để nghe." if what == "audio"
                             else "Chưa có video final.mp4.")
     try:
-        if what == "video":
-            subprocess.Popen(["explorer", "/select,", os.path.normpath(target)])
-        else:
-            os.startfile(target)  # type: ignore[attr-defined]
+        open_in_file_manager(target, select=(what == "video"))
     except (OSError, AttributeError) as exc:
         raise HTTPException(500, f"Không mở được thư mục: {exc}") from exc
     return {"ok": True, "path": target}

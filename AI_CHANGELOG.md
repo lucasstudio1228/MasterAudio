@@ -520,3 +520,31 @@
 - **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
 - **Kiểm thử:** Ran 165 tests in 12.682s
 - **Tồn đọng:** trùng chỗ sửa, chưa gộp: frontend/src/api/projects.ts, frontend/src/components/projects/ProjectFormModal.tsx.
+
+## 2026-12-10 — Tự tải nhạc gốc chính xác (bỏ bước tool tự tìm/tải nhạc)
+- **Yêu cầu:** «nhiều khi tạo nhạc bởi tool không đúng nguồn, nhạc sĩ ca sĩ bị sai, thêm bước ở lúc tạo project, tôi tự tải bài hát chính xác đó và áp dụng cả thủ công lẫn tự động cho các bước tiếp theo, chỉ bỏ qua bước để tool tự tìm và tải nhạc».
+- **Nguyên nhân:** bước tự tìm bài (NhacCuaTui / Zing / YouTube) đôi khi chọn nhầm bản (sai ca sĩ / nhạc sĩ).
+- **File đã đổi:** đồng bộ từ tool chính — `backend/models.py`, `backend/migrations.py` (M041), `backend/cover/user_source.py` (mới), `backend/cover/nct_jobs.py`, `backend/routers/sources.py`, `backend/batch_service.py`, `backend/routers/projects.py`, `frontend/src/components/projects/OwnSourcePicker.tsx` (mới), `frontend/src/components/cover/SourcePanel.tsx`, `frontend/src/api/sources.ts`, `frontend/src/types/index.ts`, `tests/test_user_source.py` (mới). Gộp tay (trùng chỗ sửa, giữ bản chỉ-audio): `frontend/src/api/projects.ts`, `frontend/src/components/projects/ProjectFormModal.tsx`. Bản cũ: `Trash/backup_ownsource_20261210/`.
+- **Trước:** mọi bài đều do tool tự tìm & tải.
+- **Sau:** form tạo Mix Set / Track lẻ có «📁 Tự tải nhạc gốc (không bắt buộc)» (kéo thả nhiều file, tự ghép theo tên, chọn tay file chưa ghép); tab ① có «📁 Dùng file của tôi» / «Đổi file» / «↩ Để tool tự tìm». Bài có file của bạn không tìm/tải nhạc, giữ đúng tên + ca sĩ; các bước sau (lời, tempo, Suno, master, căn lời, mix) chạy như cũ, thủ công lẫn tự động.
+- **Kiểm thử:** xem mục cùng ngày trong AI_CHANGELOG của tool chính; ở tool này: bộ test nhanh của đồng bộ + build giao diện.
+- **Tồn đọng:** cần khởi động lại tool (khi không có job) để có tính năng mới.
+
+## 2026-12-10 01:40 — Chạy tốt hơn trên macOS (chip Intel + chip M) và Windows 10/11 64-bit
+- **Yêu cầu:** «đưa cả tool chính và tool phụ lên github, dành cho cả hệ điều hành mac os, mac dùng chip intel và windows các đời».
+- **Nguyên nhân:** bản này đã có script Mac, nhưng mã vẫn có chỗ chỉ chạy trên Windows: nút mở thư mục dùng `explorer` / `os.startfile` (Mac lỗi 500), đường dẫn Chrome / Cốc Cốc kiểu `C:\Program Files\...`, chống ngủ chỉ cho Windows. `install.bat` chỉ gọi `python` trong PATH.
+- **File đã đổi:** `backend/platform_utils.py` (mới, đồng bộ từ tool chính), `backend/video/config.py` (`COCCOC_CANDIDATES`, `SITE_BROWSER["suno"]`), `backend/routers/projects.py` (`open_project_folder`), `backend/keep_awake.py` (`caffeinate` trên Mac), `tests/test_platform_utils.py` (mới; test font thumbnail tự bỏ qua vì bản này không có thumbnail), `install.bat` (tự tìm Python 3.11/3.10 64-bit qua `py` launcher), `README.md` (Windows 10/11 64-bit, mục tính năng «Tự tải nhạc gốc» + «Chạy trên»). Bản cũ: `Trash/backup_crossplatform_20261210/`.
+- **Trước:** trên Mac nút 📂 báo lỗi; Suno luôn mở Chromium bundled; Mac có thể ngủ giữa job dài.
+- **Sau:** Windows giữ nguyên hành vi. Mac: 📂 mở Finder, Suno dùng Google Chrome trong /Applications nếu có, máy không ngủ khi chạy job. `install.bat` báo rõ khi thiếu Python 3.11 64-bit.
+- **Kiểm thử:** xem mục cùng giờ trong AI_CHANGELOG của tool chính; bộ test bản này chạy lại sau đồng bộ (ghi ở `.claude/sync/last_report.txt`).
+- **Tồn đọng:** chưa chạy thử trên máy Mac thật.
+
+
+## 2026-12-10 01:40 +07:00 — Tự đồng bộ từ tool chính «Cover nhạc»
+
+- **Yêu cầu:** tự cập nhật tool tách ngoài sau mỗi lần sửa code tool chính.
+- **Nguyên nhân:** tool chính đổi 7 file nguồn.
+- **File đã đổi:** `backend/keep_awake.py`, `backend/platform_utils.py`, `backend/routers/projects.py`, `backend/video/config.py`, `tests/test_platform_utils.py`. Bản cũ: `Trash/auto_sync_20261210_013942`.
+- **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
+- **Kiểm thử:** Ran 167 tests in 8.414s
+- **Tồn đọng:** không.

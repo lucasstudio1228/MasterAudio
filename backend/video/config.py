@@ -1053,11 +1053,13 @@ class BrowserConfig:
 # Cốc Cốc cài mặc định ở Program Files; bản portable/per-user nằm trong
 # LocalAppData. Google Flow CHẶN Chromium bundled của Playwright («hoạt động
 # bất thường») nhưng chạy bình thường trên Cốc Cốc → ưu tiên Cốc Cốc nếu có.
-COCCOC_CANDIDATES = (
-    r"C:\Program Files\CocCoc\Browser\Application\browser.exe",
-    r"C:\Program Files (x86)\CocCoc\Browser\Application\browser.exe",
-    str(Path.home() / r"AppData\Local\CocCoc\Browser\Application\browser.exe"),
-)
+# macOS (2026-12-10): /Applications/CocCoc.app — xem backend/platform_utils.py.
+from backend.platform_utils import chrome_candidates as _chrome_candidates  # noqa: E402
+from backend.platform_utils import coccoc_candidates as _coccoc_candidates  # noqa: E402
+from backend.platform_utils import first_existing as _first_existing  # noqa: E402
+from backend.platform_utils import is_windows as _is_windows  # noqa: E402
+
+COCCOC_CANDIDATES = tuple(_coccoc_candidates())
 
 
 # Trình duyệt RIÊNG cho từng site (khoá = tên site truyền vào BrowserSession).
@@ -1070,7 +1072,10 @@ SITE_BROWSER: dict[str, str] = {
     # Cốc Cốc có thể tự đóng ngay sau hộp thoại upload của Suno, làm mất cả
     # trang/context Playwright. Dùng Chrome ổn định hơn; profile Suno vẫn là
     # profile persistent riêng của tool nên không đụng profile Chrome cá nhân.
-    "suno": r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    # Windows: Chrome ở Program Files; macOS: /Applications/Google Chrome.app.
+    # Máy không có Chrome → Chromium bundled của Playwright.
+    "suno": (r"C:\Program Files\Google\Chrome\Application\chrome.exe" if _is_windows()
+             else (_first_existing(_chrome_candidates()) or _chrome_candidates()[0])),
 }
 
 

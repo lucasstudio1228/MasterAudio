@@ -13,19 +13,36 @@ echo   COVER AUDIO TOOL - Dang cai dat...
 echo ============================================================
 echo.
 
-REM --- Kiem tra Python ---
-python --version >nul 2>&1
-if errorlevel 1 (
-    echo [LOI] Khong tim thay Python.
-    echo Hay cai Python 3.10 hoac 3.11 tu https://www.python.org/downloads/
-    echo Nho tick "Add Python to PATH" khi cai.
-    pause
-    exit /b 1
-)
+REM --- Tim Python 3.11 / 3.10 ban 64-bit (Windows 10 / 11) ---
+REM Thu "py" launcher truoc (may cai nhieu ban Python van chon dung ban).
+set "PY="
+py -3.11-64 -c "import sys" >nul 2>&1
+if not errorlevel 1 goto :py311
+py -3.10-64 -c "import sys" >nul 2>&1
+if not errorlevel 1 goto :py310
+python -c "import sys,struct; sys.exit(0 if sys.version_info[:2] in [(3,10),(3,11)] and struct.calcsize('P')==8 else 1)" >nul 2>&1
+if not errorlevel 1 goto :pyplain
+echo [LOI] Khong tim thay Python 3.11 (hoac 3.10) ban 64-bit.
+echo Hay cai Python 3.11 "Windows installer (64-bit)" tu
+echo   https://www.python.org/downloads/release/python-3119/
+echo Nho tick "Add Python to PATH" khi cai. (Windows 7 / 32-bit khong ho tro.)
+pause
+exit /b 1
+:py311
+set "PY=py -3.11-64"
+goto :py_ok
+:py310
+set "PY=py -3.10-64"
+goto :py_ok
+:pyplain
+set "PY=python"
+:py_ok
+echo Dung Python:
+%PY% --version
 
 echo [1/5] Tao virtual environment (.venv)...
 if not exist ".venv" (
-    python -m venv .venv
+    %PY% -m venv .venv
     if errorlevel 1 (
         echo [LOI] Khong tao duoc virtual env.
         pause

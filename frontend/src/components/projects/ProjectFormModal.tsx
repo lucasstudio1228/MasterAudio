@@ -3,6 +3,7 @@ import type { AiSongsCreate, MixSetCreate, Project, ProjectCreate, ProjectKind }
 import MusicLineSelect from '../shared/MusicLineSelect';
 import { previewSongList } from '../../api/projects';
 import SongOptionsEditor, { songOptionsPayload, type SongOptionMap } from './SongOptionsEditor';
+import OwnSourcePicker, { type OwnAudioMap } from './OwnSourcePicker';
 
 interface Props {
   open: boolean;
@@ -132,6 +133,8 @@ export default function ProjectFormModal({
   // «🎛️ Tuỳ chỉnh từng bài»: các dòng bài đọc từ file + cài đặt riêng từng bài.
   const [songLines, setSongLines] = useState<string[]>([]);
   const [songOptions, setSongOptions] = useState<SongOptionMap>({});
+  // «📁 Tự tải nhạc gốc»: file bài hát chính xác của từng dòng (bỏ bước tool tự tìm).
+  const [ownAudio, setOwnAudio] = useState<OwnAudioMap>({});
   const [instrument] = useState(initial?.instrument ?? '');
   const [musicStyle, setMusicStyle] = useState(initial?.music_style ?? '');
   // Dòng nhạc (VN / US-UK / Chinese…).
@@ -190,6 +193,10 @@ export default function ProjectFormModal({
         creative_instrument: creativeInstrument,
         audio_only: true,
         song_options: songOptionsPayload(songLines, songOptions),
+        // Chỉ gửi file của các dòng còn trong danh sách hiện tại.
+        source_audio: Object.fromEntries(
+          songLines.filter((l) => ownAudio[l]).map((l) => [l, ownAudio[l]])
+        ),
       }, { autoRun: runAuto });
       return;
     }
@@ -620,6 +627,10 @@ export default function ProjectFormModal({
                 defaultInstrumentAuto={creativeInstrument}
                 singles={singles}
               />
+            )}
+
+            {!aiMode && !songFileError && songLines.length > 0 && (
+              <OwnSourcePicker lines={songLines} value={ownAudio} onChange={setOwnAudio} />
             )}
 
             {runAuto && <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5">
