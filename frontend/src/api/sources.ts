@@ -185,9 +185,12 @@ export function useReorderSources(projectId: number) {
 export function useAddSources(projectId: number) {
   const done = useInvalidate(projectId);
   return useMutation({
-    mutationFn: async (text: string) =>
-      (await api.post(`${base}/projects/${projectId}`, { text, start: true })).data as
-        { added: number; ids: number[] },
+    // start=false: chỉ thêm bài, không tự tìm/tải (dùng khi bạn đưa file gốc ngay sau đó).
+    mutationFn: async (v: string | { text: string; start: boolean }) => {
+      const body = typeof v === 'string' ? { text: v, start: true } : v;
+      return (await api.post(`${base}/projects/${projectId}`, body)).data as
+        { added: number; ids: number[] };
+    },
     onSuccess: done,
   });
 }

@@ -155,7 +155,10 @@ def official_query(query: str) -> str:
                " ", q, flags=re.I)
     q = _VARIANT_RE.sub(" ", q)
     q = re.sub(r"\s+", " ", q)
-    q = re.sub(r"\s*([-–—|])\s*", r" \1 ", q).strip(" -–—|")
+    q = re.sub(r"\s*([–—|])\s*", r" \1 ", q)
+    # «-» chỉ là dấu ngăn khi có khoảng trắng cạnh nó — giữ nguyên tên có gạch nối
+    # như «Sơn Tùng M-TP» (2026-12-10).
+    q = re.sub(r"\s+-\s*|\s*-\s+", " - ", q).strip(" -–—|")
     return q or (query or "").strip()
 
 

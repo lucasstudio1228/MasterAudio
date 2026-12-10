@@ -24,6 +24,7 @@ import {
   type SourceStatus,
 } from '../../api/sources';
 import NctLoginPanel from './NctLoginPanel';
+import OriginalDropPanel from './OriginalDropPanel';
 import { useDragReorder, type RowDnd } from '../../hooks/useDragReorder';
 
 const card = 'rounded-xl border border-white/5 bg-surface p-4';
@@ -591,11 +592,14 @@ export default function SourcePanel({ projectId, onGoToLyrics, requireLyrics = f
             <li>Lyrics ưu tiên lấy trên <b>Zing MP3</b> bằng menu <b>Khác → Lời bài hát</b>,
               rồi đối chiếu với NhacCuaTui, LRCLIB và Google/website lyrics.</li>
             <li>Tool chọn nhầm bài → bấm <b>✏️ Tìm bài khác</b> và dán thẳng link bài đúng.</li>
-            <li>Có sẵn file bài hát chính xác trên máy → bấm <b>📁 Dùng file của tôi</b>: tool bỏ
-              qua bước tự tìm/tải nhạc cho bài đó, các bước sau vẫn chạy như thường.</li>
+            <li>Có sẵn file bài hát chính xác trên máy → bấm <b>📁 Dùng file của tôi</b> ở bài đó,
+              hoặc kéo thả nhiều file vào ô <b>📂 Kéo thả bài gốc có sẵn</b> bên dưới: tool bỏ qua bước
+              tự tìm/tải nhạc cho các bài đó, các bước sau vẫn chạy như thường.</li>
             {data?.folder && <li>File lưu ở: <code className="break-all text-gray-400">{data.folder}</code></li>}
           </ul>
         </div>
+
+        <OriginalDropPanel projectId={projectId} songs={items} />
 
         <div className={card}>
           <h2 className={h2}>Bước tiếp theo</h2>

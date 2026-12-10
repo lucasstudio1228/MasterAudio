@@ -548,3 +548,22 @@
 - **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
 - **Kiểm thử:** Ran 167 tests in 8.414s
 - **Tồn đọng:** không.
+
+## 2026-12-10 — Ô «📂 Kéo thả bài gốc có sẵn» ở tab ①, giữ tên ca sĩ có gạch nối, viết lại hướng dẫn
+- **Yêu cầu:** «ở ảnh 1, tôi muốn có 1 cái như ảnh 2 nhưng mà là Kéo thả bài gốc có sẵn. Sau đó đẩy lên github cho cả tool chính và tool phụ» + «viết lại file hướng dẫn dễ hiểu và cả hướng dẫn trên github».
+- **Nguyên nhân:** tab ① chỉ có nút «📁 Dùng file của tôi» từng bài, chưa thả được nhiều file bài gốc cùng lúc như ô kéo thả bài cover ở tab ②. Khi thử trên sandbox phát hiện lỗi cũ: `official_query` chèn dấu cách quanh mọi dấu «-» nên «Sơn Tùng M-TP» bị tách thành «Sơn Tùng M». Hướng dẫn cũ dài, nhiều thuật ngữ, trùng lặp giữa các file.
+- **File đã đổi:** `frontend/src/components/cover/OriginalDropPanel.tsx` (mới), `frontend/src/components/cover/SourcePanel.tsx` (gắn ô mới dưới thẻ «① Tìm & tải», sửa dòng mẹo), `frontend/src/api/sources.ts` (`useAddSources` nhận thêm `{text, start}`), `backend/cover/nct.py` (`official_query`: «-» chỉ là dấu ngăn khi có khoảng trắng cạnh nó), `tests/test_nct_source.py` (+1 test), `README.md`, `HUONG_DAN.md` (viết lại, giữ phần riêng của tool chỉ-audio: 4 tab, cổng 8200, người dùng tự bấm Create). Mã được đồng bộ từ tool chính bằng `.claude/sync/sync_tools.py`; bản cũ hướng dẫn: `Trash/backup_original_drop_20261210/`.
+- **Trước:** muốn dùng file bài gốc của mình phải bấm từng bài; thêm bài mới bằng file không làm được; tên ca sĩ có gạch nối bị cắt.
+- **Sau:** ô «📂 Kéo thả bài gốc có sẵn»: thả/chọn nhiều file nhạc → mỗi file 1 dòng, tool tự ghép với bài đã có (điểm giống ≥ 0,6, mỗi bài chỉ 1 file) hoặc «➕ Thêm bài mới» với tên bài/ca sĩ lấy từ tên file (sửa được); bấm «⬆ Nhập N bài gốc» → bài mới được thêm (không tự tìm/tải) rồi gắn file, bài cũ được thay file; các bước sau chạy như cũ. File không phải nhạc bị bỏ qua kèm thông báo. «Sơn Tùng M-TP» giữ nguyên; «Hẹn yêu– Minh Vương M4U» vẫn tách đúng. README/HUONG_DAN/HUONG_DAN_CAI_DAT viết lại theo từng bước ngắn: README = cài đặt Windows/Mac/Mac Intel + cập nhật + lỗi; HUONG_DAN = làm bài đầu tiên nhanh nhất + từng tab + CapCut + trục trặc.
+- **Kiểm thử:** toàn bộ tool chính 1278 OK (1 skip); test tool này chạy trong bước đồng bộ; `tsc` + build OK. Sandbox DB + media tạm (cổng 8102, chặn tìm nhạc thật): thả «Chiếc Lá Mùa Đông - Bằng Kiều.wav» → tự ghép bài 1, sửa đúng ca sĩ, gắn file; «Nơi này có anh - Sơn Tùng M-TP (Official Audio).wav» → thêm bài 3 đúng tên; file .txt bị bỏ qua có thông báo.
+- **Tồn đọng:** cần khởi động lại tool (khi không có job, xem `/api/tasks/active`) để có giao diện + backend mới. Chưa thử trên máy Mac thật.
+
+
+## 2026-12-10 09:06 +07:00 — Tự đồng bộ từ tool chính «Cover nhạc»
+
+- **Yêu cầu:** tự cập nhật tool tách ngoài sau mỗi lần sửa code tool chính.
+- **Nguyên nhân:** tool chính đổi 5 file nguồn.
+- **File đã đổi:** `backend/cover/nct.py`, `frontend/src/api/sources.ts`, `frontend/src/components/cover/OriginalDropPanel.tsx`, `frontend/src/components/cover/SourcePanel.tsx`. Bản cũ: `Trash/auto_sync_20261210_090527`.
+- **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
+- **Kiểm thử:** Ran 149 tests in 8.421s
+- **Tồn đọng:** không.
