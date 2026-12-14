@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Guide } from '../shared/Disclosure';
 import { useSearchParams } from 'react-router-dom';
 import { errText, useOwnCover } from '../../api/sources';
 
@@ -148,10 +149,12 @@ export default function CoverDropPanel({ projectId }: { projectId: number }) {
     <div ref={boxRef} className={`${card} ${focus ? 'ring-2 ring-accent/60' : ''}`}>
       <h2 className={h2}>📂 Kéo thả bài cover có sẵn</h2>
       <p className="text-xs text-gray-400">
-        Đã có bản cover (làm trên Suno hoặc nơi khác)? Kéo các file nhạc vào đây — có thể kéo
-        nhiều bài cùng lúc, kèm file lời <b>.txt / .lrc</b> cùng tên. Tên file nên đặt
-        «<b>Tên bài - Ca sĩ</b>»; các bản «(1)», «(2)» của cùng 1 bài được gom chung.
+        Đã có bản cover làm sẵn? Kéo file vào đây (nhiều bài cùng lúc được). Tên file nên là «<b>Tên bài - Ca sĩ</b>».
       </p>
+      <Guide>
+        Kèm file lời <b>.txt / .lrc</b> cùng tên thì tool lấy luôn lời. Các bản «(1)», «(2)» của cùng 1 bài
+        được gom chung vào bài đó.
+      </Guide>
 
       <div
         role="button"

@@ -7,6 +7,7 @@ import ProjectFormModal from '../components/projects/ProjectFormModal';
 import StorageCleanupModal from '../components/projects/StorageCleanupModal';
 import TrashModal from '../components/projects/TrashModal';
 import ConfirmDialog from '../components/shared/ConfirmDialog';
+import { MoreMenu } from '../components/shared/Disclosure';
 import {
   useActiveBatch,
   useBulkDeleteProjects,
@@ -32,6 +33,8 @@ import {
   type StatusFilter,
   type ViewMode,
 } from '../components/projects/projectGroups';
+
+const menuBtn = 'rounded-md px-3 py-1.5 text-sm text-gray-200 hover:bg-white/10 disabled:opacity-50';
 
 // Lô chạy rất lâu (hàng giờ) → nhớ key qua reload để vẫn theo dõi được tiến độ.
 const BATCH_KEY_STORAGE = 'activeBatchKey';
@@ -184,38 +187,39 @@ export default function ProjectsPage() {
     <AppShell
       title="Projects"
       actions={
-        <div className="flex flex-wrap justify-end gap-2">
-          <button
-            onClick={() => setShowCleanup(true)}
-            className="whitespace-nowrap rounded-lg bg-surface-2 px-4 py-2 text-sm text-gray-200 hover:bg-surface-2/70"
-            title="Quét & dọn dữ liệu thừa (mix cũ, file tạm, dữ liệu project đã xoá…)"
-          >
-            🧹 Dọn dữ liệu thừa
-          </button>
-          <button
-            onClick={() => setShowTrash(true)}
-            className="whitespace-nowrap rounded-lg bg-surface-2 px-4 py-2 text-sm text-gray-200 hover:bg-surface-2/70"
-            title={`Project đã xoá được giữ ${retentionDays} ngày — khôi phục hoặc xoá vĩnh viễn`}
-          >
-            🗑 Thùng rác{trashCount > 0 ? ` (${trashCount})` : ''}
-          </button>
-          {projects && projects.length > 0 && (
-            <button
-              onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
-              className={`whitespace-nowrap rounded-lg px-4 py-2 text-sm ${
-                selectMode
-                  ? 'bg-red-600/80 text-white hover:bg-red-600'
-                  : 'bg-surface-2 text-gray-200 hover:bg-surface-2/70'
-              }`}
-            >
-              {selectMode ? '✕ Thoát chọn' : '☑ Chọn nhiều để xoá'}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {selectMode && (
+            <button onClick={exitSelectMode}
+              className="whitespace-nowrap rounded-lg bg-red-600/80 px-4 py-2 text-sm text-white hover:bg-red-600">
+              ✕ Thoát chọn
             </button>
           )}
+          <MoreMenu label={<>⋯ Quản lý{trashCount > 0 ? ` (🗑 ${trashCount})` : ''}</>}
+            summaryClass="whitespace-nowrap rounded-lg bg-surface-2 px-4 py-2 text-sm text-gray-200 hover:bg-white/10">
+            <button onClick={() => setShowCleanup(true)} className={menuBtn}
+              title="Quét & dọn dữ liệu thừa (mix cũ, file tạm, dữ liệu project đã xoá…)">
+              🧹 Dọn dữ liệu thừa
+            </button>
+            <button onClick={() => setShowTrash(true)} className={menuBtn}
+              title={`Project đã xoá được giữ ${retentionDays} ngày — khôi phục hoặc xoá vĩnh viễn`}>
+              🗑 Thùng rác{trashCount > 0 ? ` (${trashCount})` : ''}
+            </button>
+            {projects && projects.length > 0 && !selectMode && (
+              <button onClick={() => setSelectMode(true)} className={menuBtn}>☑ Chọn nhiều để xoá</button>
+            )}
+            {projects && projects.length > 0 && (
+              <button onClick={() => { organize.reset(); setConfirmOrganize(true); }}
+                disabled={organize.isPending} className={menuBtn}
+                title="Xếp thư mục trên máy thành media/<Mix Set|Track lẻ>/<năm-tháng>/<ngày tên bài>">
+                {organize.isPending ? '📁 Đang sắp xếp thư mục…' : '📁 Sắp xếp thư mục theo tháng'}
+              </button>
+            )}
+          </MoreMenu>
           <button
             onClick={() => setShowForm(true)}
             className="whitespace-nowrap rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
           >
-            + New Project
+            ＋ Tạo project mới
           </button>
         </div>
       }
@@ -228,16 +232,6 @@ export default function ProjectsPage() {
           <span>
             💾 Dữ liệu project trên ổ đĩa: <b className="text-gray-200">{formatBytes(usage.total_bytes)}</b>
           </span>
-        )}
-        {projects && projects.length > 0 && (
-          <button
-            onClick={() => { organize.reset(); setConfirmOrganize(true); }}
-            disabled={organize.isPending}
-            className="rounded-lg bg-surface-2 px-3 py-1 text-xs text-gray-200 hover:bg-surface-2/70 disabled:opacity-50"
-            title="Xếp thư mục trên máy thành media/<Mix Set|Track lẻ>/<năm-tháng>/<ngày tên bài>"
-          >
-            {organize.isPending ? '📁 Đang sắp xếp thư mục…' : '📁 Sắp xếp thư mục theo tháng'}
-          </button>
         )}
       </div>
       {organize.error && (

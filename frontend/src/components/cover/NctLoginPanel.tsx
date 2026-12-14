@@ -41,10 +41,10 @@ export default function NctLoginPanel({ worker: external }: { worker?: NctWorker
       )}
       {!external && own.isError && <p className="mt-2 text-xs text-red-400">{errText(own.error)}</p>}
       {err && <p className="mt-2 text-xs text-red-400">{err}</p>}
-      <p className="mt-2 text-xs text-gray-500">
+      {loggedIn !== true && <p className="mt-2 text-xs text-gray-500">
         Chỉ cần làm 1 lần: bấm nút → một cửa sổ trình duyệt riêng của tool mở ra → bạn TỰ đăng nhập
         tài khoản nhaccuatui → bấm «Đóng cửa sổ». Tool không bao giờ nhập mật khẩu hộ bạn.
-      </p>
+      </p>}
     </div>
   );
 }

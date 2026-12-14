@@ -37,6 +37,7 @@ import { mergeSubsetOrder, useDragReorder, type RowDnd } from '../../hooks/useDr
 import OwnCoverPanel from './OwnCoverPanel';
 import SunoLoginPanel from './SunoLoginPanel';
 import { CoverImportButton } from './SourcePanel';
+import { Guide, MoreMenu, ToolsGroup } from '../shared/Disclosure';
 
 const card = 'rounded-xl border border-white/5 bg-surface p-4';
 const h2 = 'mb-3 text-sm font-semibold uppercase tracking-wide text-gray-400';
@@ -672,9 +673,12 @@ function SourceRow({ projectId, s, index, worker, dnd }:
           {s.suno_error}
         </p>
       )}
-      <div className="ml-8 mt-2 rounded-lg border border-purple-400/30 bg-purple-500/10 p-2.5">
+      <div className="ml-8 mt-2 rounded-lg border border-purple-400/20 bg-purple-500/5 px-2.5 py-1.5">
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex min-w-64 cursor-pointer items-center gap-2 text-sm font-semibold text-purple-100">
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-purple-100"
+            title={instrumentEnabled
+              ? 'Đang bật: mặc định AI tự chọn một nhạc cụ phù hợp với thể loại; bạn có thể chỉ định nhạc cụ khác.'
+              : 'Đang tắt: AI không thêm nhạc cụ sáng tạo vào Styles Suno của bài này.'}>
             <input type="checkbox" className="h-4 w-4 accent-purple-500"
               checked={instrumentEnabled} disabled={active || update.isPending}
               onChange={(e) => {
@@ -688,10 +692,9 @@ function SourceRow({ projectId, s, index, worker, dnd }:
                 }, { onError: onErr });
               }} />
             🎷 Thêm nhạc cụ sáng tạo
-            <span className="font-normal text-purple-300">(mặc định bật)</span>
           </label>
           {instrumentEnabled && <select id={`featured-instrument-${s.id}`}
-              className="min-w-64 flex-1 rounded-md border border-purple-300/30 bg-surface-2 px-2.5 py-1.5 text-sm text-gray-100 disabled:opacity-40"
+              className="min-w-56 flex-1 rounded-md border border-purple-300/30 bg-surface-2 px-2 py-1 text-xs text-gray-100 disabled:opacity-40"
               value={instrumentMode} disabled={active || update.isPending}
               title="Để AI tự chọn hoặc chỉ định nhạc cụ nổi bật cho Styles Suno"
               onChange={(e) => {
@@ -726,11 +729,6 @@ function SourceRow({ projectId, s, index, worker, dnd }:
             </span>
           )}
         </div>
-        <p className="mt-1 text-[11px] text-purple-200/70">
-          {instrumentEnabled
-            ? 'Đang bật: mặc định AI tự chọn một nhạc cụ phù hợp với thể loại; bạn có thể chỉ định nhạc cụ khác.'
-            : 'Đang tắt: AI không thêm nhạc cụ sáng tạo vào Styles Suno của bài này.'}
-        </p>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2 pl-8">
         {s.has_file
@@ -788,11 +786,6 @@ function SourceRow({ projectId, s, index, worker, dnd }:
                 `${rejected ? '⚠ Lần trước Suno báo lyrics bài này có bản quyền. Chỉ làm lại khi lyrics đã thay bằng nội dung bạn tự sáng tác hoặc được phép sử dụng.\n\n' : ''}Làm mới/làm lại cover «${name}»${redoBpm ? ` với Tempo ${redoBpm} BPM` : ' với Tempo mặc định theo thể loại'} trên Suno?\nSuno ra 2 bản, tốn khoảng ${CREDITS_PER_SONG} credit.`)}>
               {done ? '➕ Làm thêm trên Suno' : s.covers.length || s.suno_status ? '↻ Làm lại trên Suno' : '▶ Làm trên Suno'}
             </button>
-            <button className={`${btnSm} text-gray-400`} disabled={!canSuno || one.isPending || rejected}
-              title="Điền form Suno cho bài này rồi dừng, KHÔNG bấm Create — không tốn credit"
-              onClick={() => go({ dryRun: true }, null)}>
-              🧪 Chạy thử
-            </button>
           </>
         )}
         {!active && (
@@ -805,38 +798,49 @@ function SourceRow({ projectId, s, index, worker, dnd }:
             📝 {editLyrics !== null ? 'Đóng sửa lời' : 'Sửa lời & Làm lại'}
           </button>
         )}
-        {!active && (
-          <button className={btnSm} disabled={!worker || loginOpen || one.isPending}
-            title="Dán link/ID các bài bạn tự làm trên Suno — tool chỉ tải về và nhập làm cover, không bấm Create (không tốn credit)"
-            onClick={() => {
-              const raw = window.prompt(
-                `Dán link hoặc ID bài Suno bạn đã tự làm cho «${name}» (mỗi link 1 dòng hoặc cách nhau bằng dấu phẩy/khoảng trắng):`);
-              if (!raw) return;
-              const links = raw.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
-              if (links.length) go({ songLinks: links }, null);
-            }}>
-            🔗 Nhận bài làm tay trên Suno
-          </button>
-        )}
-        <CopyBtn text={s.title} label="📋 Chép tên bài" />
-        <CopyBtn text={s.lyrics_suno_text || s.lyrics_text} label="📋 Chép lời" />
         {!excluded && <CoverImportButton projectId={projectId} source={s} />}
+        <span className="flex-1" />
         {excluded ? (
           <button className={`${btnSm} text-emerald-300`} disabled={exclude.isPending}
             onClick={() => exclude.mutate({ id: s.id, restore: true }, { onError: onErr })}>
             ↩ Khôi phục bài
           </button>
-        ) : (
-          <button className={`${btnSm} text-red-300 hover:bg-red-600/30`}
-            disabled={active || exclude.isPending}
-            title="Loại bài và tất cả bản cover đã tải khỏi Mix Set; vẫn có thể khôi phục hoặc tạo bản Suno mới để thay thế"
-            onClick={() => {
-              if (window.confirm(`Loại «${name}» khỏi Mix Set?\n${s.covers.length} bản cover đã tải sẽ được chuyển vào thùng rác và có thể khôi phục.`))
-                exclude.mutate({ id: s.id }, { onError: onErr });
-            }}>
-            🚫 Loại bài
-          </button>
-        )}
+        ) : null}
+        <MoreMenu>
+          {!s.suno_created && !active && (
+            <button className={`${btnSm} text-gray-400`} disabled={!canSuno || one.isPending || rejected}
+              title="Điền form Suno cho bài này rồi dừng, KHÔNG bấm Create — không tốn credit"
+              onClick={() => go({ dryRun: true }, null)}>
+              🧪 Chạy thử
+            </button>
+          )}
+          {!active && (
+            <button className={btnSm} disabled={!worker || loginOpen || one.isPending}
+              title="Dán link/ID các bài bạn tự làm trên Suno — tool chỉ tải về và nhập làm cover, không bấm Create (không tốn credit)"
+              onClick={() => {
+                const raw = window.prompt(
+                  `Dán link hoặc ID bài Suno bạn đã tự làm cho «${name}» (mỗi link 1 dòng hoặc cách nhau bằng dấu phẩy/khoảng trắng):`);
+                if (!raw) return;
+                const links = raw.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+                if (links.length) go({ songLinks: links }, null);
+              }}>
+              🔗 Nhận bài làm tay trên Suno
+            </button>
+          )}
+          <CopyBtn text={s.title} label="📋 Chép tên bài" />
+          <CopyBtn text={s.lyrics_suno_text || s.lyrics_text} label="📋 Chép lời" />
+          {!excluded && (
+            <button className={`${btnSm} text-red-300 hover:bg-red-600/30`}
+              disabled={active || exclude.isPending}
+              title="Loại bài và tất cả bản cover đã tải khỏi Mix Set; vẫn có thể khôi phục hoặc tạo bản Suno mới để thay thế"
+              onClick={() => {
+                if (window.confirm(`Loại «${name}» khỏi Mix Set?\n${s.covers.length} bản cover đã tải sẽ được chuyển vào thùng rác và có thể khôi phục.`))
+                  exclude.mutate({ id: s.id }, { onError: onErr });
+              }}>
+              🚫 Loại bài
+            </button>
+          )}
+        </MoreMenu>
       </div>
       {editLyrics !== null && (
         <div className="mt-2 space-y-2 pl-8">
@@ -957,11 +961,11 @@ export default function SunoCoverPanel({ projectId, onGoToSource }:
     <>
     <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <div className="space-y-4">
-        <CoverDropPanel projectId={projectId} />
         <div className={card}>
-          <h2 className={h2}>② Suno Cover — tool tự làm</h2>
+          <h2 className={h2}>🎛 Tool tự làm cover trên Suno</h2>
           {data && <SunoControls projectId={projectId} items={activeItems} worker={worker} />}
-          <table className="mt-4 w-full text-sm">
+          <Guide title="Thông số Suno & lưu ý">
+          <table className="w-full text-sm">
             <tbody>
               {SUNO_SETTINGS.map(([k, v]) => (
                 <tr key={k} className="border-b border-white/5">
@@ -979,10 +983,14 @@ export default function SunoCoverPanel({ projectId, onGoToSource }:
             <li>• Lỗi giữa chừng sau khi đã bấm Create → tool nhớ 2 bản Suno đã tạo, lần sau chỉ tải về (không
               tốn credit lại).</li>
           </ul>
+          </Guide>
         </div>
+        <CoverDropPanel projectId={projectId} />
         {data && <MasterPanel projectId={projectId} covers={covers} />}
-        <SunoWavDownloader projectId={projectId} />
-        <OwnCoverPanel projectId={projectId} />
+        <ToolsGroup title="🧰 Công cụ khác">
+          <SunoWavDownloader projectId={projectId} />
+          <OwnCoverPanel projectId={projectId} />
+        </ToolsGroup>
       </div>
 
       <div className={card}>
@@ -1016,16 +1024,16 @@ export default function SunoCoverPanel({ projectId, onGoToSource }:
           )}
         </div>
         {covers.length > 0 && (
-          <p className="mb-3 text-xs text-gray-500">
+          <Guide title="Tool tự kiểm tra bản cover thế nào?" className="mb-3">
             Tool tự nghe từng bản cover và so với bài gốc: chỉ báo <b className="text-red-300">🔴 đỏ</b> khi có lỗi
             rõ ràng (rè/nhiễu, bị cắt ngắn, mất tiếng giữa bài, vỡ tiếng, im lặng). Máy báo nhầm → bấm
             <b> ✓ Nghe ổn</b>. Bạn nghe thấy lỗi mà máy không báo → bấm <b>🚩 Báo lỗi</b>.
-          </p>
+          </Guide>
         )}
         {activeItems.length === 0 && (
           <p className="text-sm text-gray-400">
             Chưa có bài nào. <button className="text-blue-300 hover:underline" onClick={onGoToSource}>
-              Sang tab ① Tải nhạc gốc</button> để thêm bài, hoặc nhập bài cover bạn đã làm ở khung bên trái.
+              Sang bước 1 · Nhạc gốc</button> để thêm bài, hoặc nhập bài cover bạn đã làm ở khung bên trái.
           </p>
         )}
         <ol className="space-y-2">

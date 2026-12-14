@@ -567,3 +567,21 @@
 - **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
 - **Kiểm thử:** Ran 149 tests in 8.421s
 - **Tồn đọng:** không.
+
+## 2026-12-14 12:35 — Sắp xếp lại giao diện cho dễ dùng (đồng bộ từ tool chính)
+- **Yêu cầu:** «hiện tại giao diện tool đang rất rối, sửa lại giao diện cho dễ sử dụng…».
+- **Nguyên nhân:** quá nhiều nút trên mỗi dòng bài, giải thích dài luôn mở, công cụ phụ lẫn với bước chính.
+- **File đã đổi:** `frontend/src/components/shared/Disclosure.tsx` (mới), `SourcePanel.tsx`, `SunoCoverPanel.tsx`, `OriginalDropPanel.tsx`, `CoverDropPanel.tsx`, `NctLoginPanel.tsx`, `SunoLoginPanel.tsx`, `pages/ProjectDetailPage.tsx`, `pages/ProjectsPage.tsx`. Bản cũ: `Trash/backup_ui_20261214/`.
+- **Trước/Sau:** giống tool chính (thanh bước, menu «⋯ Thêm», «ℹ️ Hướng dẫn» thu gọn, «🧰 Công cụ khác», «⋯ Quản lý»); tool này vẫn chỉ có 4 bước: Nhạc gốc › Suno Cover › Lời bài hát › Mix. Phần chỉnh tốc độ không sửa (lý do ghi ở tool chính).
+- **Kiểm thử:** `tsc` + build OK; test tool này chạy trong bước đồng bộ.
+- **Tồn đọng:** cần khởi động lại tool khi không có job để thấy giao diện mới.
+
+
+## 2026-12-14 12:40 +07:00 — Tự đồng bộ từ tool chính «Cover nhạc»
+
+- **Yêu cầu:** tự cập nhật tool tách ngoài sau mỗi lần sửa code tool chính.
+- **Nguyên nhân:** tool chính đổi 9 file nguồn.
+- **File đã đổi:** `frontend/src/components/cover/CoverDropPanel.tsx`, `frontend/src/components/cover/NctLoginPanel.tsx`, `frontend/src/components/cover/OriginalDropPanel.tsx`, `frontend/src/components/cover/SourcePanel.tsx`, `frontend/src/components/cover/SunoCoverPanel.tsx`, `frontend/src/components/cover/SunoLoginPanel.tsx`, `frontend/src/components/shared/Disclosure.tsx`, `frontend/src/pages/ProjectsPage.tsx`. Bản cũ: `Trash/auto_sync_20261214_123937`.
+- **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
+- **Kiểm thử:** Ran 149 tests in 9.133s
+- **Tồn đọng:** trùng chỗ sửa, chưa gộp: frontend/src/pages/ProjectDetailPage.tsx.

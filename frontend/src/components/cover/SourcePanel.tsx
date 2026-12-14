@@ -24,6 +24,7 @@ import {
   type SourceStatus,
 } from '../../api/sources';
 import NctLoginPanel from './NctLoginPanel';
+import { Guide, MoreMenu } from '../shared/Disclosure';
 import OriginalDropPanel from './OriginalDropPanel';
 import { useDragReorder, type RowDnd } from '../../hooks/useDragReorder';
 
@@ -405,48 +406,6 @@ function SourceRow({ projectId, s, index, current, sunoActive = false, requireLy
             title="Tool ưu tiên Zing MP3 (dấu ba chấm → Lời bài hát), rồi đối chiếu LRCLIB, NhacCuaTui và Google"
             onClick={() => retry.mutate(s.id, { onError: onErr })}>🔎 Tìm lời Zing MP3</button>
         )}
-        {!busy && !manual && editQuery === null && (s.user_audio ? (
-          <button className={btnSm} onClick={() => setEditQuery(s.query)}
-            title="Sửa «Tên bài - Ca sĩ» hiển thị. Giữ nguyên file nhạc của bạn, không tìm lại.">✏️ Sửa tên bài</button>
-        ) : (
-          <button className={btnSm} onClick={() => setEditQuery(s.query)}
-            title="Tool chỉ nhận bản official gốc. Gõ lại rõ tên + ca sĩ hoặc dán link bản official NhacCuaTui">✏️ Tìm bài khác</button>
-        ))}
-        {!busy && !manual && (
-          <>
-            <button className={btnSm} disabled={uploadOriginal.isPending || sunoBusy}
-              title={sunoBusy
-                ? 'Bài này đang làm trên Suno — đợi xong hoặc bấm Dừng trước'
-                : 'Tool tải nhầm bài? Chọn file bài hát CHÍNH XÁC trên máy — tool bỏ qua bước tự tìm/tải nhạc cho bài này, các bước sau vẫn chạy như thường.'}
-              onClick={() => ownFileInput.current?.click()}>
-              {uploadOriginal.isPending ? '⏳ Đang tải file lên…' : s.user_audio ? '📁 Đổi file của tôi' : '📁 Dùng file của tôi'}
-            </button>
-            <input ref={ownFileInput} type="file" accept={AUDIO_ACCEPT} className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = '';
-                if (!f) return;
-                if (s.covers.length > 0 && !window.confirm(
-                  `Dùng «${f.name}» làm nhạc gốc cho «${s.title || s.query}»?\n\n`
-                  + '• File gốc cũ được cất vào thư mục nhac_goc/_da_thay_bang_file_cua_ban (không xoá).\n'
-                  + '• Bản tempo cũ bị bỏ, tool xuất lại tempo từ file mới. Bản cover đã có vẫn giữ nguyên.',
-                )) return;
-                setErr(null);
-                uploadOriginal.mutate({ id: s.id, file: f }, {
-                  onSuccess: () => setOkNote(`✅ Đã dùng file «${f.name}» — tool không tự tìm/tải nhạc cho bài này nữa.`),
-                  onError: onErr,
-                });
-              }} />
-            {s.user_audio && (
-              <button className={btnSm} disabled={removeOriginal.isPending || sunoBusy}
-                title="Bỏ file của bạn, để tool tự tìm & tải nhạc như cũ (file vẫn được cất lại, không xoá)"
-                onClick={() => {
-                  if (!window.confirm('Bỏ file nhạc gốc của bạn và để tool tự tìm & tải lại bài này?')) return;
-                  removeOriginal.mutate(s.id, { onSuccess: () => setOkNote('Đã bỏ file của bạn — bấm «↻ Thử lại» để tool tự tìm.'), onError: onErr });
-                }}>↩ Để tool tự tìm</button>
-            )}
-          </>
-        )}
         {lyrics === null && (
           <button className={btnSm} onClick={() => { setOkNote(null); setLyrics(s.lyrics_text); }}>
             📝 {s.lyric_line_count > 0 ? 'Xem/sửa lời' : 'Dán lời'}
@@ -462,17 +421,6 @@ function SourceRow({ projectId, s, index, current, sunoActive = false, requireLy
             onClick={() => void runSunoWithLyrics()}
           >
             {rerunning ? '⏳ Đang xếp hàng…' : sunoBusy ? '🎛 Đang chạy trên Suno' : '↻ Làm lại trên Suno'}
-          </button>
-        )}
-        {!busy && !manual && s.lyric_line_count > 0 && (
-          <button className={btnSm} disabled={verifyLyrics.isPending}
-            title="Ưu tiên Zing MP3, rồi đối chiếu NhacCuaTui + LRCLIB + Google/website lyrics. Nếu các nguồn không khớp, tool dừng để bạn kiểm tra thủ công."
-            onClick={() => {
-              if (window.confirm('Tìm lại và đối chiếu lyrics? Nếu các nguồn không khớp, lyrics hiện tại sẽ được xoá để tránh đưa lời sai vào Suno.')) {
-                verifyLyrics.mutate(s.id, { onError: onErr });
-              }
-            }}>
-            {verifyLyrics.isPending ? '⏳ Đang đối chiếu…' : '✅ Đối chiếu lại lyrics'}
           </button>
         )}
         <CoverImportButton projectId={projectId} source={s} />
@@ -500,22 +448,78 @@ function SourceRow({ projectId, s, index, current, sunoActive = false, requireLy
             onClick={() => exclude.mutate({ id: s.id, restore: true }, { onError: onErr })}>
             ↩ Khôi phục bài
           </button>
-        ) : s.covers.length > 0 && !busy ? (
-          <button className={`${btnSm} hover:bg-red-600/40`} disabled={exclude.isPending}
-            title="Loại bài và mọi bản cover khỏi Mix; file được giữ trong thùng rác để khôi phục"
-            onClick={() => {
-              if (window.confirm(`Loại «${s.title || s.query}» và ${s.covers.length} bản cover khỏi Mix Set?\nCó thể khôi phục lại sau.`))
-                exclude.mutate({ id: s.id }, { onError: onErr });
-            }}>🚫 Loại khỏi Mix Set</button>
         ) : null}
-        {!busy && (
-          <button className={`${btnSm} hover:bg-red-600/40`} disabled={del.isPending}
-            onClick={() => {
-              if (window.confirm(`Xoá «${s.title || s.query}» khỏi danh sách (xoá cả file nhạc gốc đã tải)?`
-                + (s.covers.length ? '\nCác bản cover đã nhập vẫn được giữ.' : '')))
-                del.mutate(s.id, { onError: onErr });
-            }}>🗑 Xoá</button>
-        )}
+        {!busy && <MoreMenu>
+          {!busy && !manual && editQuery === null && (s.user_audio ? (
+            <button className={btnSm} onClick={() => setEditQuery(s.query)}
+              title="Sửa «Tên bài - Ca sĩ» hiển thị. Giữ nguyên file nhạc của bạn, không tìm lại.">✏️ Sửa tên bài</button>
+          ) : (
+            <button className={btnSm} onClick={() => setEditQuery(s.query)}
+              title="Tool chỉ nhận bản official gốc. Gõ lại rõ tên + ca sĩ hoặc dán link bản official NhacCuaTui">✏️ Tìm bài khác</button>
+          ))}
+          {!busy && !manual && (
+            <>
+              <button className={btnSm} disabled={uploadOriginal.isPending || sunoBusy}
+                title={sunoBusy
+                  ? 'Bài này đang làm trên Suno — đợi xong hoặc bấm Dừng trước'
+                  : 'Tool tải nhầm bài? Chọn file bài hát CHÍNH XÁC trên máy — tool bỏ qua bước tự tìm/tải nhạc cho bài này, các bước sau vẫn chạy như thường.'}
+                onClick={() => ownFileInput.current?.click()}>
+                {uploadOriginal.isPending ? '⏳ Đang tải file lên…' : s.user_audio ? '📁 Đổi file của tôi' : '📁 Dùng file của tôi'}
+              </button>
+              <input ref={ownFileInput} type="file" accept={AUDIO_ACCEPT} className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!f) return;
+                  if (s.covers.length > 0 && !window.confirm(
+                    `Dùng «${f.name}» làm nhạc gốc cho «${s.title || s.query}»?\n\n`
+                    + '• File gốc cũ được cất vào thư mục nhac_goc/_da_thay_bang_file_cua_ban (không xoá).\n'
+                    + '• Bản tempo cũ bị bỏ, tool xuất lại tempo từ file mới. Bản cover đã có vẫn giữ nguyên.',
+                  )) return;
+                  setErr(null);
+                  uploadOriginal.mutate({ id: s.id, file: f }, {
+                    onSuccess: () => setOkNote(`✅ Đã dùng file «${f.name}» — tool không tự tìm/tải nhạc cho bài này nữa.`),
+                    onError: onErr,
+                  });
+                }} />
+              {s.user_audio && (
+                <button className={btnSm} disabled={removeOriginal.isPending || sunoBusy}
+                  title="Bỏ file của bạn, để tool tự tìm & tải nhạc như cũ (file vẫn được cất lại, không xoá)"
+                  onClick={() => {
+                    if (!window.confirm('Bỏ file nhạc gốc của bạn và để tool tự tìm & tải lại bài này?')) return;
+                    removeOriginal.mutate(s.id, { onSuccess: () => setOkNote('Đã bỏ file của bạn — bấm «↻ Thử lại» để tool tự tìm.'), onError: onErr });
+                  }}>↩ Để tool tự tìm</button>
+              )}
+            </>
+          )}
+          {!busy && !manual && s.lyric_line_count > 0 && (
+            <button className={btnSm} disabled={verifyLyrics.isPending}
+              title="Ưu tiên Zing MP3, rồi đối chiếu NhacCuaTui + LRCLIB + Google/website lyrics. Nếu các nguồn không khớp, tool dừng để bạn kiểm tra thủ công."
+              onClick={() => {
+                if (window.confirm('Tìm lại và đối chiếu lyrics? Nếu các nguồn không khớp, lyrics hiện tại sẽ được xoá để tránh đưa lời sai vào Suno.')) {
+                  verifyLyrics.mutate(s.id, { onError: onErr });
+                }
+              }}>
+              {verifyLyrics.isPending ? '⏳ Đang đối chiếu…' : '✅ Đối chiếu lại lyrics'}
+            </button>
+          )}
+          {!excluded && s.covers.length > 0 && !busy ? (
+            <button className={`${btnSm} hover:bg-red-600/40`} disabled={exclude.isPending}
+              title="Loại bài và mọi bản cover khỏi Mix; file được giữ trong thùng rác để khôi phục"
+              onClick={() => {
+                if (window.confirm(`Loại «${s.title || s.query}» và ${s.covers.length} bản cover khỏi Mix Set?\nCó thể khôi phục lại sau.`))
+                  exclude.mutate({ id: s.id }, { onError: onErr });
+              }}>🚫 Loại khỏi Mix Set</button>
+          ) : null}
+          {!busy && (
+            <button className={`${btnSm} hover:bg-red-600/40`} disabled={del.isPending}
+              onClick={() => {
+                if (window.confirm(`Xoá «${s.title || s.query}» khỏi danh sách (xoá cả file nhạc gốc đã tải)?`
+                  + (s.covers.length ? '\nCác bản cover đã nhập vẫn được giữ.' : '')))
+                  del.mutate(s.id, { onError: onErr });
+              }}>🗑 Xoá</button>
+          )}
+        </MoreMenu>}
       </div>
       {okNote && <p className="mt-1 pl-8 text-xs text-emerald-300">{okNote}</p>}
       {err && <p className="mt-1 pl-8 text-xs text-red-400">{err}</p>}
@@ -552,17 +556,13 @@ export default function SourcePanel({ projectId, onGoToLyrics, requireLyrics = f
     <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <div className="space-y-4">
         <div className={card}>
-          <h2 className={h2}>① Tìm &amp; tải nhạc gốc đa nguồn</h2>
+          <h2 className={h2}>🔎 Tìm &amp; tải nhạc gốc</h2>
           {isError && (
             <p className="mb-3 rounded-lg bg-red-600/20 p-2 text-sm text-red-200">{errText(error)}</p>
           )}
           <NctLoginPanel worker={worker} />
           <label className="mt-4 block text-sm text-gray-300">
-            Mỗi dòng 1 bài: <b>Tên bài – Ca sĩ</b> (hoặc dán link NhacCuaTui)
-            <span className="block text-xs text-gray-500">
-              Dán thẳng danh sách có sẵn cũng được: «1. Tên bài - Ca sĩ», «- Tên bài - Ca sĩ»… — tool tự
-              bỏ số thứ tự / gạch đầu dòng, dòng trống và bài trùng.
-            </span>
+            Gõ hoặc dán danh sách bài — mỗi dòng 1 bài: <b>Tên bài – Ca sĩ</b>
           </label>
           <textarea className={`${input} mt-1 h-36`} value={text} onChange={(e) => setText(e.target.value)}
             placeholder={'Nơi này có anh – Sơn Tùng M-TP\n1. Hẹn yêu – Minh Vương M4U\n- Có chàng trai viết lên cây – Phan Mạnh Quỳnh\nhttps://www.nhaccuatui.com/song/...'} />
@@ -584,19 +584,23 @@ export default function SourcePanel({ projectId, onGoToLyrics, requireLyrics = f
               {worker.busy && '⏳ '}{worker.message}
             </p>
           )}
-          <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-gray-500">
-            <li>Nguồn tải theo thứ tự <b>NhacCuaTui → Zing MP3 → YouTube</b>; file nguồn
-              dự phòng được chuẩn hoá thành MP3 bằng FFmpeg.</li>
-            <li>Tool ưu tiên <b>bản official/original</b>. Chỉ khi không tìm thấy official
-              mới dùng bản remix phù hợp; karaoke/instrumental/live sai bài vẫn bị loại.</li>
-            <li>Lyrics ưu tiên lấy trên <b>Zing MP3</b> bằng menu <b>Khác → Lời bài hát</b>,
-              rồi đối chiếu với NhacCuaTui, LRCLIB và Google/website lyrics.</li>
-            <li>Tool chọn nhầm bài → bấm <b>✏️ Tìm bài khác</b> và dán thẳng link bài đúng.</li>
-            <li>Có sẵn file bài hát chính xác trên máy → bấm <b>📁 Dùng file của tôi</b> ở bài đó,
-              hoặc kéo thả nhiều file vào ô <b>📂 Kéo thả bài gốc có sẵn</b> bên dưới: tool bỏ qua bước
-              tự tìm/tải nhạc cho các bài đó, các bước sau vẫn chạy như thường.</li>
-            {data?.folder && <li>File lưu ở: <code className="break-all text-gray-400">{data.folder}</code></li>}
-          </ul>
+          <Guide>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>Dán thẳng danh sách có sẵn cũng được («1. Tên bài - Ca sĩ», «- Tên bài - Ca sĩ»…): tool tự bỏ
+                số thứ tự, gạch đầu dòng, dòng trống và bài trùng. Dán link NhacCuaTui cũng được.</li>
+              <li>Nguồn tải theo thứ tự <b>NhacCuaTui → Zing MP3 → YouTube</b>; file nguồn
+                dự phòng được chuẩn hoá thành MP3 bằng FFmpeg.</li>
+              <li>Tool ưu tiên <b>bản official/original</b>. Chỉ khi không tìm thấy official
+                mới dùng bản remix phù hợp; karaoke/instrumental/live sai bài vẫn bị loại.</li>
+              <li>Lyrics ưu tiên lấy trên <b>Zing MP3</b> bằng menu <b>Khác → Lời bài hát</b>,
+                rồi đối chiếu với NhacCuaTui, LRCLIB và Google/website lyrics.</li>
+              <li>Tool chọn nhầm bài → ở bài đó bấm <b>⋯ Thêm → ✏️ Tìm bài khác</b> và dán thẳng link bài đúng.</li>
+              <li>Có sẵn file bài hát chính xác trên máy → bấm <b>⋯ Thêm → 📁 Dùng file của tôi</b> ở bài đó,
+                hoặc kéo thả nhiều file vào ô <b>📂 Kéo thả bài gốc có sẵn</b> bên dưới: tool bỏ qua bước
+                tự tìm/tải nhạc cho các bài đó, các bước sau vẫn chạy như thường.</li>
+              {data?.folder && <li>File lưu ở: <code className="break-all text-gray-400">{data.folder}</code></li>}
+            </ul>
+          </Guide>
         </div>
 
         <OriginalDropPanel projectId={projectId} songs={items} />
@@ -604,8 +608,7 @@ export default function SourcePanel({ projectId, onGoToLyrics, requireLyrics = f
         <div className={card}>
           <h2 className={h2}>Bước tiếp theo</h2>
           <p className="text-sm text-gray-300">
-            Có bản cover rồi (làm trên Suno, bấm <b>⬆ Nhập file cover</b> ở từng bài) → bấm nút dưới đây.
-            Tool điền sẵn tên bài, ca sĩ, lời cho từng bản cover và cho AI căn lời theo nhạc.
+            Đã có bản cover cho các bài → bấm nút dưới đây để tool điền tên bài, ca sĩ, lời và cho AI căn lời theo nhạc.
           </p>
           <button className={`${btnPrimary} mt-3`} disabled={makeLyrics.isPending || coverCount === 0}
             title={coverCount === 0 ? 'Chưa có bản cover nào — nhập file cover trước' : ''}
@@ -628,7 +631,7 @@ export default function SourcePanel({ projectId, onGoToLyrics, requireLyrics = f
           <h2 className={`${h2} mb-0 flex-1`}>Bài gốc của project ({items.length})
             {items.length > 1 && (
               <span className="ml-2 text-xs font-normal text-gray-500">
-                · giữ ⠿ kéo lên/xuống để đổi thứ tự (thứ tự phát ở bản Mix đổi theo)
+                · kéo ⠿ để đổi thứ tự phát
               </span>
             )}
           </h2>
@@ -641,7 +644,7 @@ export default function SourcePanel({ projectId, onGoToLyrics, requireLyrics = f
         {needLogin && (
           <p className="mb-3 rounded-lg bg-orange-600/15 p-2 text-xs text-orange-200">
             🔑 Có bài cần đăng nhập nhaccuatui mới tải được file (lời và link đã lấy xong). Bấm
-            <b> Mở nhaccuatui để đăng nhập</b> ở bên trái, đăng nhập, đóng cửa sổ rồi bấm <b>↻ Thử lại</b>.
+            <b> Mở nhaccuatui để đăng nhập</b> ở khung bên cạnh, đăng nhập, đóng cửa sổ rồi bấm <b>↻ Thử lại</b>.
           </p>
         )}
         {requireLyrics && missingLyricsCount > 0 && (

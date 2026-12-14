@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { Guide } from '../shared/Disclosure';
 import { errText, useAddSources, useUploadOriginal, type SourceSong } from '../../api/sources';
 import { isAudioFile, matchScore, AUDIO_ACCEPT } from '../projects/OwnSourcePicker';
 
@@ -124,11 +125,12 @@ export default function OriginalDropPanel({ projectId, songs }: { projectId: num
     <div className={card}>
       <h2 className={h2}>📂 Kéo thả bài gốc có sẵn</h2>
       <p className="text-xs text-gray-400">
-        Đã tự tải đúng bài hát gốc (đúng ca sĩ, đúng bản)? Kéo các file nhạc vào đây — có thể kéo
-        nhiều bài cùng lúc. Tên file nên đặt «<b>Tên bài - Ca sĩ</b>». Bài đã có trong project thì
-        tool <b>thay bằng file của bạn</b>, bài chưa có thì <b>thêm mới</b>. Các bài này tool không tự
-        tìm &amp; tải nhạc nữa; lời, tempo, Suno… vẫn chạy như thường.
+        Đã có sẵn file bài gốc đúng? Kéo vào đây (nhiều bài cùng lúc được). Tên file nên là «<b>Tên bài - Ca sĩ</b>».
       </p>
+      <Guide>
+        Bài đã có trong project thì tool <b>thay bằng file của bạn</b>, bài chưa có thì <b>thêm mới</b>.
+        Các bài này tool không tự tìm &amp; tải nhạc nữa; các bước sau vẫn chạy như thường.
+      </Guide>
 
       <div
         role="button"

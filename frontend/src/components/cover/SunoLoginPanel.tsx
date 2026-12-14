@@ -41,7 +41,7 @@ export default function SunoLoginPanel({ worker: external }: { worker?: SunoWork
       )}
       {!external && own.isError && <p className="mt-2 text-xs text-red-400">{errText(own.error)}</p>}
       {err && <p className="mt-2 text-xs text-red-400">{err}</p>}
-      {(!external || !loggedIn) && !loginOpen && (
+      {loggedIn !== true && !loginOpen && (
         <p className="mt-2 text-xs text-gray-500">
           Chỉ cần làm 1 lần: bấm nút → một cửa sổ trình duyệt riêng của tool mở suno.com → bạn TỰ đăng
           nhập (Google / Discord / email…) → bấm «Đóng cửa sổ». Tool không bao giờ nhập mật khẩu hộ bạn.
