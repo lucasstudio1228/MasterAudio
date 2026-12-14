@@ -32,16 +32,18 @@ Tool này chỉ làm **phần âm thanh**. Muốn làm cả video + nháp YouTub
 
 ## 2. Làm bài cover đầu tiên nhanh nhất
 
+> **Giao diện:** trong mỗi project, các tab là một thanh bước ở trên cùng (1 Nhạc gốc › 2 Suno Cover › 3 Lời bài hát › 4 Mix). Mỗi bài chỉ hiện nút hay dùng; nút ít dùng (Tìm bài khác, Dùng file của tôi, Loại bài, Xoá…) nằm trong **⋯ Thêm** ở cuối dòng bài. Phần giải thích dài được thu gọn trong **ℹ️ Hướng dẫn** — bấm để mở.
+
 **Bạn đã có sẵn file cover?** (làm trên Suno hoặc nơi khác)
 
-1. **+ New Project** → **📂 Project từ bài cover có sẵn**.
+1. **＋ Tạo project mới** → **📂 Project từ bài cover có sẵn**.
 2. Kéo thả file cover (và file lời nếu có) vào ô **📂 Kéo thả bài cover có sẵn** → bấm
    **⬆ Nhập N bài**.
 3. Sang tab **③ Lời bài hát** → tải file **⬇ .srt** cho CapCut.
 
 **Muốn tool làm cover trên Suno?**
 
-1. **+ New Project** → **🎼 Mix Set** (nhiều bài ghép thành 1 bản mix) hoặc **🎵 Track lẻ** (mỗi
+1. **＋ Tạo project mới** → **🎼 Mix Set** (nhiều bài ghép thành 1 bản mix) hoặc **🎵 Track lẻ** (mỗi
    bài 1 project).
 2. Dán danh sách bài, mỗi dòng 1 bài: **Tên bài - Ca sĩ**.
 3. Chọn **🎧 Tạo & chạy tự động** → tick ô xác nhận dùng credit Suno → bấm tạo.
@@ -55,7 +57,7 @@ Tool này chỉ làm **phần âm thanh**. Muốn làm cả video + nháp YouTub
 
 ## 3. Tạo project
 
-Bấm **+ New Project**, chọn 1 trong 4 kiểu:
+Bấm **＋ Tạo project mới**, chọn 1 trong 4 kiểu:
 
 | Kiểu | Dùng khi |
 |---|---|
@@ -127,7 +129,7 @@ Tool tìm bản gốc (tránh remix / karaoke / live), tải về kèm lời, r�
    Chọn sai thì đổi ở ô chọn của dòng đó.
 4. Bấm **⬆ Nhập N bài gốc**. Mỗi dòng báo ✅ khi xong.
 
-**Một bài:** bấm **📁 Dùng file của tôi** ngay ở bài đó trong danh sách bên phải.
+**Một bài:** bấm **⋯ Thêm → 📁 Dùng file của tôi** ngay ở bài đó trong danh sách bên phải.
 
 Bài dùng file của bạn sẽ **không bị tool tự tìm & tải nữa**. Tool chỉ lấy lời (nếu thiếu) và làm
 bản đổi tempo; các bước sau chạy như bình thường.

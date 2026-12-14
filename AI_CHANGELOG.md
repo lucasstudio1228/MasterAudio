@@ -585,3 +585,4 @@
 - **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
 - **Kiểm thử:** Ran 149 tests in 9.133s
 - **Tồn đọng:** trùng chỗ sửa, chưa gộp: frontend/src/pages/ProjectDetailPage.tsx.
+- **Bổ sung (12:50):** gộp tay `frontend/src/pages/ProjectDetailPage.tsx` (thanh 4 bước + dòng gợi ý; bản trước khi gộp: `Trash/merge_ui_20261214/`), build giao diện OK. `HUONG_DAN.md`: thêm ghi chú giao diện mới, nút «＋ Tạo project mới», «⋯ Thêm → 📁 Dùng file của tôi». Bản cũ: `Trash/backup_ui_20261214/docs/`.
