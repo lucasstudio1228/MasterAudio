@@ -596,3 +596,4 @@
 - **Trước/Sau:** gộp 3 chiều phần sửa của tool chính, giữ nguyên chỗ riêng của Cover Audio Tool.
 - **Kiểm thử:** Ran 161 tests in 9.416s
 - **Tồn đọng:** không.
+- **Bổ sung (23:36) — nội dung lần đồng bộ này:** Suno đổi giao diện khung More Options (LIVE 2026-12-15): thanh Weirdness/Style Influence/Variety thành `<input type=range>` ẩn (mất `role=slider`), Max Mode Off/On và Duration Custom/Auto thành `<label>` + radio ẩn, tiêu đề More Options có `aria-expanded`. Trước: tool tưởng khung chưa mở, bấm lại làm khung đóng, rồi dừng cả hàng đợi với «Không thấy hàng 'Max Mode'». Sau: nhận đúng cả giao diện mới lẫn cũ; đã thử trực tiếp trên Suno (không bấm Create) — Duration Auto, Vocal Gender, Max Mode, 3 thanh trượt đặt và đọc lại đúng. Test: 161 OK ở tool này, 1290 OK ở tool chính. Tồn đọng: khởi động lại tool (khi không có job) để dùng bản sửa.
