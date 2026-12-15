@@ -2020,6 +2020,8 @@ SUNO_SELECTORS: dict[str, list[str]] = {
     ],
     # Nút mở "More Options".
     "more_options": [
+        # LIVE 2026-12-15: tiêu đề là DIV role=button có aria-expanded.
+        "[role=button][aria-expanded]:has-text('More Options')",
         "[role=button]:has-text('More Options')",
         "button:has-text('More Options')",
         "*:has-text('More Options')",
@@ -2037,9 +2039,15 @@ SUNO_SELECTORS: dict[str, list[str]] = {
     "max_mode_off": ["button:has-text('Off')"],
     "max_mode_on":  ["button:has-text('On')"],
     # Thanh trượt sáng tạo trong More Options (LIVE 2026-10-08, role=slider).
-    "slider_weirdness": ["[role=slider][aria-label='Weirdness']"],
-    "slider_style_influence": ["[role=slider][aria-label='Style Influence']"],
-    "slider_variety": ["[role=slider][aria-label='Variety']"],
+    # LIVE 2026-12-15: Suno đổi sang <input type=range> ẩn trong núm kéo (Base
+    # UI, không còn role=slider) → khớp cả 2 đời. KHÔNG dùng [aria-label=...]
+    # trơn: ô gõ số cạnh thanh cũng mang aria-label 'Weirdness'.
+    "slider_weirdness": ["[role=slider][aria-label='Weirdness'], "
+                         "input[type=range][aria-label='Weirdness']"],
+    "slider_style_influence": ["[role=slider][aria-label='Style Influence'], "
+                               "input[type=range][aria-label='Style Influence']"],
+    "slider_variety": ["[role=slider][aria-label='Variety'], "
+                       "input[type=range][aria-label='Variety']"],
     # Nút Create.
     "create_button": [
         "button[aria-label='Create song']",

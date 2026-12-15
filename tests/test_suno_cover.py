@@ -1222,8 +1222,9 @@ class DriverTests(unittest.TestCase):
                 mock.patch.object(drv, "_wait"):
             drv.set_vocal_gender("female")
         click.assert_called_once()
-        # Cuộn Weirdness + kiểm tra More Options + trạng thái trước/sau khi bấm.
-        self.assertEqual(page.evaluate.call_count, 4)
+        # Cuộn Weirdness + hỏi aria-expanded tiêu đề More Options (2026-12-15)
+        # + đo thanh trượt + trạng thái trước/sau khi bấm.
+        self.assertEqual(page.evaluate.call_count, 5)
 
 
 class MigrationTests(unittest.TestCase):

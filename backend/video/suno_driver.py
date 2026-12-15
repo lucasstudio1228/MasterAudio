@@ -91,14 +91,36 @@ _UUID_RE = re.compile(
     r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 
+def slider_css(label: str) -> str:
+    """CSS khớp thanh trượt Suno ở cả 2 đời giao diện: DIV ``role=slider``
+    (trước 2026-12) và ``<input type=range>`` ẩn trong núm kéo (Base UI, LIVE
+    2026-12-15 — không còn thuộc tính role nên selector cũ trượt hết)."""
+    return (f"[role=slider][aria-label='{label}'], "
+            f"input[type=range][aria-label='{label}']")
+
+
+# Cuộn RÃNH thanh trượt vào giữa khung (input range mới là position:fixed nằm
+# trong núm kéo → cuộn khối role=group bao quanh cho chắc).
+_JS_SCROLL_TRACK = r"""(e) => (e.matches('input')
+  ? (e.closest('[role=group]') || e.parentElement) : e)
+  .scrollIntoView({block: 'center', behavior: 'instant'})"""
+
+
 _JS_DURATION_STATE = r"""() => {
   const s = [...document.querySelectorAll('span')].find(e => e.textContent.trim() === 'Duration');
   if (!s) return null;
   const row = s.parentElement.parentElement;
-  if (row.querySelector('[role=slider]')) return 'custom';
-  const auto = [...row.querySelectorAll('button')].find(b => b.innerText.trim() === 'Auto');
+  if (row.querySelector('[role=slider],input[type=range]')) return 'custom';
+  // LIVE 2026-12-15: Custom/Auto là <label> bọc <input type=radio> ẩn (trước
+  // đó là <button data-selected>).
+  const auto = [...row.querySelectorAll('button,label')]
+    .find(b => (b.innerText || b.textContent || '').trim() === 'Auto');
   if (!auto) return null;
-  return auto.getAttribute('data-selected') === 'true' ? 'auto' : 'custom';
+  const sel = auto.getAttribute('data-selected');
+  if (sel !== null) return sel === 'true' ? 'auto' : 'custom';
+  const radio = auto.matches('input') ? auto : auto.querySelector('input[type=radio]');
+  if (radio) return radio.checked ? 'auto' : 'custom';
+  return null;
 }"""
 
 
@@ -607,7 +629,25 @@ class SunoDriver:
                 raise
             raise SunoUIChanged(f"Không điền được Styles: {e}") from e
 
+    # Tiêu đề More Options (LIVE 2026-12-15: DIV role=button có aria-expanded):
+    # 'true' | 'false' | None (không thấy / không công khai trạng thái).
+    _JS_MORE_OPTIONS_EXPANDED = r"""() => {
+      const h = [...document.querySelectorAll('[role=button][aria-expanded],button[aria-expanded]')]
+        .find(e => /^(More|Advanced) Options$/.test((e.innerText || e.textContent || '').trim()));
+      return h ? h.getAttribute('aria-expanded') : null;
+    }"""
+
+    def more_options_expanded(self) -> Optional[bool]:
+        try:
+            v = self.page.evaluate(self._JS_MORE_OPTIONS_EXPANDED)
+        except Exception:
+            return None
+        return {"true": True, "false": False}.get(v) if isinstance(v, str) else None
+
     def open_more_options(self) -> None:
+        # Bấm khi khung đang MỞ sẽ ĐÓNG lại → hỏi aria-expanded trước.
+        if self.more_options_expanded() is True:
+            return
         loc = self._find("more_options", timeout_ms=5000, required=False)
         if loc is None:
             self._log("Không thấy 'More Options' — có thể đã mở sẵn.")
@@ -678,6 +718,9 @@ class SunoDriver:
         const a = b.getAttribute('data-selected') ?? b.getAttribute('aria-pressed')
               ?? b.getAttribute('aria-checked') ?? b.getAttribute('data-state');
         if (a !== null) return /^(true|on|checked|active)$/i.test(a);
+        // LIVE 2026-12-15: Off/On là <label> bọc <input type=radio> ẩn.
+        const r = b.querySelector('input[type=radio],input[type=checkbox]');
+        if (r) return !!r.checked;
         return /variant-standard/.test(String(b.className));
       };
       document.querySelectorAll('[data-tool-toggle]').forEach(e => e.removeAttribute('data-tool-toggle'));
@@ -687,7 +730,7 @@ class SunoDriver:
         for (let i = 0; i < 4 && row; i++) {
           row = row.parentElement;
           if (!row) break;
-          const btns = [...row.querySelectorAll('button')].filter(vis);
+          const btns = [...row.querySelectorAll('button,label')].filter(vis);
           const off = btns.find(b => txt(b) === 'Off'), on = btns.find(b => txt(b) === 'On');
           if (off && on) {
             (want ? on : off).setAttribute('data-tool-toggle', '1');
@@ -749,19 +792,21 @@ class SunoDriver:
     SLIDERS = {"weirdness": "Weirdness", "style_influence": "Style Influence",
                "variety": "Variety"}
 
+    # Đo RÃNH: thanh mới (input range ẩn, position:fixed trong núm) → lấy khối
+    # role=group bao quanh làm rãnh; thanh cũ (role=slider) chính là rãnh.
     _JS_SLIDER_STATE = r"""(e) => {
-      const r = e.getBoundingClientRect();
+      const t = e.matches('input') ? (e.closest('[role=group]') || e.parentElement) : e;
+      const r = t.getBoundingClientRect();
       const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       const top = (cx >= 0 && cy >= 0 && cx < innerWidth && cy < innerHeight)
           ? document.elementFromPoint(cx, cy) : null;
       return {x: r.left, y: r.top, w: r.width, h: r.height,
-              onTop: !!top && (top === e || e.contains(top) || top.contains(e)),
+              onTop: !!top && (top === t || t.contains(top) || top.contains(t)),
               popout: !!e.closest('.card-popout-boundary')};
     }"""
 
     def _slider_all(self, key: str) -> list:
-        sels = self.sel.get(f"slider_{key}") or [
-            f"[role=slider][aria-label='{self.SLIDERS[key]}']"]
+        sels = self.sel.get(f"slider_{key}") or [slider_css(self.SLIDERS[key])]
         for s in sels:
             try:
                 loc = self.page.locator(s)
@@ -776,7 +821,8 @@ class SunoDriver:
     # Options nằm cùng khối (2–3 cấp); bản 'Variety' thứ hai ở chỗ khác → xa hơn.
     _JS_NEAR_WEIRDNESS = r"""(e) => { let a = e;
       for (let k = 0; k < 12 && a; k++) { a = a.parentElement;
-        if (a && a.querySelector("[role=slider][aria-label='Weirdness']")) return k; }
+        if (a && a.querySelector("[role=slider][aria-label='Weirdness'],"
+            + "input[type=range][aria-label='Weirdness']")) return k; }
       return 99; }"""
 
     def _slider(self, key: str):
@@ -786,7 +832,7 @@ class SunoDriver:
         items = self._slider_all(key)
         if not items:
             return query_first(self.page, self.sel.get(f"slider_{key}") or [
-                f"[role=slider][aria-label='{self.SLIDERS[key]}']"], timeout_ms=4000)
+                slider_css(self.SLIDERS[key])], timeout_ms=4000)
         if len(items) == 1:
             return items[0]
         best, best_d = items[0], 999
@@ -803,6 +849,11 @@ class SunoDriver:
     def _read_now(loc) -> Optional[int]:
         try:
             return int(round(float(loc.get_attribute("aria-valuenow"))))
+        except Exception:
+            pass
+        try:                                # input range: giá trị THẬT ở .value
+            return int(round(float(loc.evaluate(
+                "e => e.matches('input') ? e.value : null"))))
         except Exception:
             return None
 
@@ -894,7 +945,7 @@ class SunoDriver:
         for attempt in range(2):
             try:
                 if attempt:
-                    loc.evaluate("e => e.scrollIntoView({block: 'center'})")
+                    loc.evaluate(_JS_SCROLL_TRACK)
                     self._wait(150)
                 loc.focus()
                 if loc.evaluate(js_focused) is True:
@@ -905,30 +956,32 @@ class SunoDriver:
 
     @staticmethod
     def _attr_int(loc, name: str, default: int) -> int:
-        try:
-            return int(float(loc.get_attribute(name)))
-        except Exception:
-            return default
+        # input range mới chỉ có min/max (không có aria-valuemin/max).
+        names = [name] + ([name[len("aria-value"):]]
+                          if name.startswith("aria-value") else [])
+        for n in names:
+            try:
+                return int(float(loc.get_attribute(n)))
+            except Exception:
+                continue
+        return default
 
     def _drag_slider(self, loc, value: int) -> Optional[int]:
         """Kéo 1 phần tử role=slider tới `value`; trả giá trị đọc lại."""
-        try:
-            lo = int(float(loc.get_attribute("aria-valuemin") or 0))
-            hi = int(float(loc.get_attribute("aria-valuemax") or 100))
-        except Exception:
-            lo, hi = 0, 100
+        lo = self._attr_int(loc, "aria-valuemin", 0)
+        hi = self._attr_int(loc, "aria-valuemax", 100)
         target = max(lo, min(hi, int(value)))
         if self._read_now(loc) == target:
             return target
         try:
-            loc.scroll_into_view_if_needed(timeout=3000)
+            loc.evaluate(_JS_SCROLL_TRACK)
         except Exception:
             pass
         self._wait(250)
         st = loc.evaluate(self._JS_SLIDER_STATE)
         if not st["onTop"]:
             # Rãnh bị che (thanh cuộn panel/sticky footer) → cuộn vào giữa khung.
-            loc.evaluate("e => e.scrollIntoView({block: 'center'})")
+            loc.evaluate(_JS_SCROLL_TRACK)
             self._wait(300)
             st = loc.evaluate(self._JS_SLIDER_STATE)
         x0, w = st["x"], max(1.0, st["w"])

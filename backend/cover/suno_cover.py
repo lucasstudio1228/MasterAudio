@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from backend.video.browser_base import query_first
-from backend.video.suno_driver import SunoDriver, SunoError, SunoUIChanged
+from backend.video.suno_driver import SunoDriver, SunoError, SunoUIChanged, slider_css
 
 LYRICS_LIMIT = 5000
 
@@ -374,7 +374,7 @@ _JS_PAIR_ROW = r"""([label, a, b, want]) => {
 _JS_VISIBLE_CONTROLS = r"""() => {
   const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const out = [];
-  for (const e of document.querySelectorAll("button,[role=tab],[role=menuitem],[role=slider]")) {
+  for (const e of document.querySelectorAll("button,[role=tab],[role=menuitem],[role=slider],input[type=range]")) {
     if (!vis(e)) continue;
     const t = ((e.innerText || '').trim() || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ');
     if (t && t.length <= 40 && !out.includes(t)) out.push(t);
@@ -1199,12 +1199,20 @@ class CoverDriver(SunoDriver):
                       "nhưng không nhận bài cũ làm bài mới.")
 
     def options_open(self) -> bool:
+        # LIVE 2026-12-15: tiêu đề More Options công khai aria-expanded → tin nó
+        # (thanh trượt có thể nằm dưới mép panel nhưng khung vẫn MỞ; bấm thêm
+        # lần nữa sẽ ĐÓNG khung).
+        expanded = self.more_options_expanded()
+        if expanded is not None:
+            return expanded
         try:
             # Playwright is_visible() vẫn trả true cho slider có kích thước nhưng
             # đang bị ancestor More Options (overflow:hidden) cắt hoàn toàn.
             return bool(self.page.evaluate(r"""() => {
-              const e=document.querySelector("[role=slider][aria-label='Weirdness']");
+              let e=document.querySelector("[role=slider][aria-label='Weirdness'],"
+                + "input[type=range][aria-label='Weirdness']");
               if (!e) return false;
+              if (e.matches('input')) e = e.closest('[role=group]') || e.parentElement;
               let r=e.getBoundingClientRect();
               if (r.width<=0 || r.height<=0) return false;
               let l=r.left, t=r.top, rr=r.right, b=r.bottom;
@@ -1232,6 +1240,9 @@ class CoverDriver(SunoDriver):
                 return
             self._wait(300)
         selectors = [
+            # LIVE 2026-12-15: DIV role=button có aria-expanded (text-is không
+            # khớp vì Playwright chọn phần tử nhỏ nhất chứa chữ — thẻ span con).
+            "[role=button][aria-expanded]:has-text('More Options')",
             "button:text-is('More Options')",
             "[role=button]:text-is('More Options')",
             "button:has-text('More Options')",
@@ -1290,8 +1301,9 @@ class CoverDriver(SunoDriver):
         """Thanh nằm dưới mép panel Create (có scroll riêng) bị options_open coi
         là bị cắt → cuộn Weirdness vào giữa panel trước khi đo."""
         try:
-            self.page.evaluate("""() => { const e = document.querySelector(
-              "[role=slider][aria-label='Weirdness']");
+            self.page.evaluate("""() => { let e = document.querySelector(
+              "[role=slider][aria-label='Weirdness'],input[type=range][aria-label='Weirdness']");
+              if (e && e.matches('input')) e = e.closest('[role=group]') || e.parentElement;
               if (e) e.scrollIntoView({block: 'center', behavior: 'instant'}); }""")
         except Exception:
             pass
@@ -1525,8 +1537,7 @@ class CoverDriver(SunoDriver):
     def cover_ready(self) -> bool:
         """Form đang ở chế độ Cover có file gốc = thấy thanh «Audio Influence»."""
         try:
-            return self.page.locator(
-                "[role=slider][aria-label='Audio Influence']").count() > 0
+            return self.page.locator(slider_css("Audio Influence")).count() > 0
         except Exception:
             return False
 
